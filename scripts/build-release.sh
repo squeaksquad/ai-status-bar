@@ -98,11 +98,12 @@ codesign --force --verbose --sign "$CODESIGN_IDENTITY" --options runtime --times
 
 echo "=== 3. Verify code signature ==="
 codesign --verify --deep --strict --verbose=2 "$DIST_APP"
-codesign -dv "$DIST_APP" 2>&1 | grep -q "Authority=Developer ID Application" || {
+SIGN_INFO="$(codesign -dvv "$DIST_APP" 2>&1)"
+if ! grep -q "Authority=Developer ID Application" <<< "$SIGN_INFO"; then
   echo "Expected Developer ID Application authority in signature" >&2
-  codesign -dv "$DIST_APP" 2>&1 || true
+  echo "$SIGN_INFO" >&2
   exit 1
-}
+fi
 
 echo "=== 4. Create & sign DMG ==="
 STAGING="/tmp/AIStatusBar_dmg_staging"
