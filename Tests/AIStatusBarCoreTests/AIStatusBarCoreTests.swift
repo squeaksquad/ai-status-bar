@@ -1,0 +1,320 @@
+import AIStatusBarCore
+import Foundation
+import Testing
+
+@Suite("AIStatusBarCore")
+struct AIStatusBarCoreTests {
+    // MARK: - Claude parser
+
+    @Test("Parses Claude control_response with model_scoped Fable window")
+    func parseClaudeControlResponseModelScoped() throws {
+        let json = """
+        {
+          "type": "control_response",
+          "response": {
+            "request_id": "usage",
+            "subtype": "success",
+            "response": {
+              "rate_limits_available": true,
+              "rate_limits": {
+                "five_hour": { "utilization": 3, "resets_at": "2026-12-07T22:00:00Z" },
+                "seven_day": { "utilization": 23, "resets_at": "2026-12-11T18:00:00Z" },
+                "model_scoped": [
+                  { "display_name": "Fable", "utilization": 37, "resets_at": 1797012000 }
+                ]
+              }
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let quota = try #require(parseClaudeControlResponse(json))
+        #expect(quota.status == .ok)
+        #expect(quota.windows.map(\.id) == ["five_hour", "seven_day", "fable"])
+        #expect(abs(quota.windows[0].remainingPercent - 97) < 0.01)
+        #expect(abs(quota.windows[1].remainingPercent - 77) < 0.01)
+        #expect(abs(quota.windows[2].remainingPercent - 63) < 0.01)
+        #expect(quota.windows[0].resetsAt != nil)
+        #expect(quota.windows[2].resetsAt != nil)
+    }
+
+    @Test("Parses Claude limits[] fallback and clamps percentages")
+    func parseClaudeControlResponseLimitsFallbackAndClamping() throws {
+        let json = """
+        {
+          "type": "control_response",
+          "response": {
+            "request_id": "usage",
+            "subtype": "success",
+            "response": {
+              "rate_limits": {
+                "five_hour": { "utilization": 120 },
+                "seven_day": { "utilization": -5 },
+                "limits": [
+                  {
+                    "kind": "weekly_scoped",
+                    "scope": { "model": { "display_name": "Claude Fable 5.2" } },
+                    "percent": 12.5,
+                    "resets_at": "2026-12-12T00:00:00.500Z"
+                  }
+                ]
+              }
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let quota = try #require(parseClaudeControlResponse(json))
+        #expect(quota.status == .ok)
+        #expect(abs(quota.windows[0].remainingPercent - 0) < 0.01)
+        #expect(abs(quota.windows[1].remainingPercent - 100) < 0.01)
+        #expect(quota.windows[2].id == "fable")
+        #expect(abs(quota.windows[2].remainingPercent - 87.5) < 0.01)
+    }
+
+    @Test("Handles Claude noPlan, error, and non-usage lines")
+    func parseClaudeControlResponseNoPlanAndError() {
+        let noPlan = """
+        {
+          "type": "control_response",
+          "response": {
+            "request_id": "usage",
+            "subtype": "success",
+            "response": { "rate_limits_available": false }
+          }
+        }
+        """.data(using: .utf8)!
+        #expect(parseClaudeControlResponse(noPlan)?.status == .noPlan)
+
+        let failed = """
+        {
+          "type": "control_response",
+          "response": { "request_id": "usage", "subtype": "error" }
+        }
+        """.data(using: .utf8)!
+        #expect(parseClaudeControlResponse(failed)?.status == .unavailable)
+
+        let unrelated = #"{"type":"system","subtype":"init"}"#.data(using: .utf8)!
+        #expect(parseClaudeControlResponse(unrelated) == nil)
+    }
+
+    // MARK: - Codex parser
+
+    @Test("Parses Codex rateLimitsByLimitId and legacy rateLimits")
+    func parseCodexRateLimitsByIdAndLegacy() {
+        let byId: [String: Any] = [
+            "rateLimitsByLimitId": [
+                "codex": [
+                    "secondary": ["windowDurationMins": 10080, "usedPercent": 19, "resetsAt": 1797012000],
+                    "primary": ["windowDurationMins": 300, "usedPercent": 5, "resetsAt": 1796670000],
+                ]
+            ]
+        ]
+        let q1 = parseCodexRateLimits(byId)
+        #expect(q1.status == .ok)
+        #expect(q1.windows.map(\.id) == ["300", "10080"])
+        #expect(abs(q1.windows[0].remainingPercent - 95) < 0.01)
+        #expect(abs(q1.windows[1].remainingPercent - 81) < 0.01)
+
+        let legacy: [String: Any] = [
+            "rateLimits": [
+                "limitId": "codex",
+                "primary": ["windowDurationMins": 300, "usedPercent": 10, "resetsAt": 0],
+                "secondary": ["windowDurationMins": 10080, "usedPercent": 40, "resetsAt": 1797012000],
+            ]
+        ]
+        let q2 = parseCodexRateLimits(legacy)
+        #expect(q2.status == .ok)
+        #expect(abs(q2.windows[0].remainingPercent - 90) < 0.01)
+        #expect(q2.windows[0].resetsAt == nil)
+        #expect(abs(q2.windows[1].remainingPercent - 60) < 0.01)
+    }
+
+    // MARK: - Antigravity parser
+
+    @Test("Parses Antigravity usage JSON and normalizes group order and epoch-0 resets")
+    func parseAntigravityUsageJSONPayload() {
+        let raw = """
+        I1207 14:20:00 some pre-json log line
+        {"conversation_id":"","status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},{"id":"3p-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]},{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.94006,"reset_time":"2026-12-14T16:14:15Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.79025,"reset_time":"2026-12-07T21:14:15Z"}]}]}}}
+        """.data(using: .utf8)!
+
+        let quota = parseAntigravityUsageJSON(raw)
+        #expect(quota.status == .ok)
+        #expect(quota.windows.map(\.id) == ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"])
+        #expect(abs(quota.windows[0].remainingPercent - 79.025) < 0.01)
+        #expect(abs(quota.windows[1].remainingPercent - 94.006) < 0.01)
+        #expect(quota.windows[0].resetsAt != nil)
+        #expect(quota.windows[2].resetsAt == nil)
+        #expect(quota.windows[3].resetsAt == nil)
+    }
+
+    // MARK: - Config & Backends
+
+    @Test("AppConfig returns empty defaults when missing and resolves direct and OpenCode backend endpoints")
+    func appConfigAndBackendResolution() throws {
+        let missingURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ai-status-bar-missing-\(UUID().uuidString).json")
+        let missing = AppConfig.load(configURL: missingURL, environment: [:])
+        #expect(missing.backends.isEmpty)
+        #expect(missing.workerLogPath == nil)
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ai-status-bar-cfg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let ocConfigURL = tempDir.appendingPathComponent("opencode.json")
+        let ocConfigJSON = """
+        {
+          "providers": {
+            "remote": {
+              "settings": {
+                "baseURL": "http://192.168.1.50:8080/v1/",
+                "apiKey": "{env:TEST_REMOTE_KEY}"
+              }
+            }
+          }
+        }
+        """
+        try ocConfigJSON.write(to: ocConfigURL, atomically: true, encoding: .utf8)
+
+        let appCfgURL = tempDir.appendingPathComponent("config.json")
+        let appCfgJSON = """
+        {
+          "backends": [
+            {
+              "id": "local",
+              "name": "Local LLM",
+              "shortName": "Local",
+              "url": "http://127.0.0.1:8000/v1/models",
+              "apiKey": "{env:TEST_LOCAL_KEY}"
+            },
+            {
+              "id": "remote",
+              "name": "Remote Server",
+              "shortName": "Remote",
+              "opencodeConfig": "\(ocConfigURL.path)",
+              "opencodeProviderPath": "providers.remote.settings"
+            }
+          ],
+          "workerLogPath": "\(tempDir.path)/runs.jsonl",
+          "localityLabels": { "pc": "Server" }
+        }
+        """
+        try appCfgJSON.write(to: appCfgURL, atomically: true, encoding: .utf8)
+
+        let env = [
+            "TEST_LOCAL_KEY": "local-secret",
+            "TEST_REMOTE_KEY": "remote-secret",
+        ]
+        let loaded = AppConfig.load(configURL: appCfgURL, environment: env)
+        #expect(loaded.backends.count == 2)
+        #expect(loaded.localityLabels?["pc"] == "Server")
+        #expect(loaded.resolvedWorkerLogURL(environment: [:]).path == "\(tempDir.path)/runs.jsonl")
+
+        let localResolved = Probes.resolveBackendEndpoint(loaded.backends[0], environment: env)
+        #expect(localResolved.modelsURL == "http://127.0.0.1:8000/v1/models")
+        #expect(localResolved.bearerToken == "local-secret")
+
+        let remoteResolved = Probes.resolveBackendEndpoint(loaded.backends[1], environment: env)
+        #expect(remoteResolved.modelsURL == "http://192.168.1.50:8080/v1/models")
+        #expect(remoteResolved.bearerToken == "remote-secret")
+    }
+
+    // MARK: - Worker log
+
+    @Test("Summarizes worker JSONL runs, PID liveness, cutoff filtering, and locality counts")
+    func workerLogSummarize() {
+        let now = Date(timeIntervalSince1970: 1_796_670_000)
+        let cutoff = now.addingTimeInterval(-3600)
+        let events = [
+            WorkerRunEvent(ts: cutoff.timeIntervalSince1970 - 60, run_id: "old", pid: 100, event: "start", agent: "worker-a", backend: "remote", locality: "pc", mode: "tools"),
+            WorkerRunEvent(ts: cutoff.timeIntervalSince1970 - 50, run_id: "old", pid: 100, event: "end", agent: "worker-a", backend: "remote", locality: "pc", mode: "tools", duration_s: 10, exit_code: 0, outcome: "succeeded"),
+            WorkerRunEvent(ts: now.timeIntervalSince1970 - 300, run_id: "r1", pid: 101, event: "start", agent: "worker-local", backend: "omlx", locality: "local", mode: "tools"),
+            WorkerRunEvent(ts: now.timeIntervalSince1970 - 290, run_id: "r1", pid: 101, event: "end", agent: "worker-local", backend: "omlx", locality: "local", mode: "tools", duration_s: 10, exit_code: 0, outcome: "succeeded"),
+            WorkerRunEvent(ts: now.timeIntervalSince1970 - 120, run_id: "r2", pid: 102, event: "start", agent: "worker-a", backend: "remote", locality: "pc", mode: "tools"),
+            WorkerRunEvent(ts: now.timeIntervalSince1970 - 10, run_id: "r3", pid: 103, event: "start", agent: "worker-b", backend: "remote", locality: "pc", mode: "analyst"),
+        ]
+
+        let summary = WorkerLog.summarize(events, cutoffDate: cutoff, now: now, isPidAlive: { pid in pid == 103 })
+        #expect(summary.counts.total == 3)
+        #expect(summary.counts.local == 1)
+        #expect(summary.counts.pc == 2)
+        #expect(summary.running.map(\.runId) == ["r3"])
+        #expect(summary.last?.runId == "r3")
+        let r2 = summary.recent.first { $0.runId == "r2" }
+        #expect(r2?.isRunning == false)
+        #expect(r2?.outcome == "interrupted")
+    }
+
+    // MARK: - Formatting
+
+    @Test("Formats menu bar, floating bar, auto-hides missing CLIs, and hides idle workers when unconfigured")
+    func formattingMenuBarFloatingBarAndMissingHiding() {
+        let now = Date(timeIntervalSince1970: 1_796_670_000)
+        #expect(Formatting.formatRelativeReset(now.addingTimeInterval(35), now: now) == "<1m")
+        #expect(Formatting.formatRelativeReset(now.addingTimeInterval(6720), now: now) == "1h 52m")
+        #expect(Formatting.formatRelativeReset(now.addingTimeInterval(590400), now: now) == "6d 20h")
+        #expect(Formatting.formatRelativeReset(now.addingTimeInterval(-10), now: now) == nil)
+
+        #expect(Formatting.toneForRemaining(10) == .danger)
+        #expect(Formatting.toneForRemaining(25) == .warning)
+        #expect(Formatting.toneForRemaining(80) == .normal)
+
+        var snap = AppSnapshot()
+        snap.claude = ProviderQuota(status: .ok, windows: [
+            QuotaWindow(id: "five_hour", label: "5h", shortLabel: "5h", remainingPercent: 97),
+            QuotaWindow(id: "seven_day", label: "Weekly", shortLabel: "W", remainingPercent: 77),
+            QuotaWindow(id: "fable", label: "Fable", shortLabel: "F", remainingPercent: 63),
+        ])
+        snap.codex = ProviderQuota(status: .ok, windows: [
+            QuotaWindow(id: "300", label: "5h", shortLabel: "5h", remainingPercent: 95),
+            QuotaWindow(id: "10080", label: "Weekly", shortLabel: "W", remainingPercent: 81),
+        ])
+        snap.antigravity = ProviderQuota(status: .ok, windows: [
+            QuotaWindow(id: "gemini-5h", label: "5h", shortLabel: "5h", group: "Gemini Models", remainingPercent: 79),
+            QuotaWindow(id: "gemini-weekly", label: "Weekly", shortLabel: "W", group: "Gemini Models", remainingPercent: 94),
+            QuotaWindow(id: "3p-5h", label: "5h", shortLabel: "5h", group: "Claude and GPT models", remainingPercent: 100),
+        ])
+        snap.backends = BackendHealth(items: [
+            BackendStatus(id: "remote", name: "Remote", shortName: "PC", online: true, configured: true),
+            BackendStatus(id: "local", name: "Local", shortName: "Mac", online: false, configured: true),
+        ])
+        snap.workers = WorkerRunSummary(
+            running: [],
+            last: WorkerRunRecord(runId: "r1", pid: 1, agent: "worker-a", backend: "remote", locality: "pc", mode: "tools", startedAt: now, isRunning: false),
+            recent: [],
+            counts: LocalityCounts(local: 9, pc: 9)
+        )
+
+        var prefs = DisplayPreferences()
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: prefs) == "C 97·77·63  X 95·81  G 79·94  9P·9L")
+
+        prefs.compactMenuBar = false
+        #expect(
+            Formatting.formatMenuBarTitle(snap, prefs: prefs)
+            == "Claude 5h 97% W 77% F 63% | Codex 5h 95% W 81% | AG 5h 79% W 94% | Last ⇢ worker-a · PC · 18 (9 local, 9 PC)"
+        )
+
+        let segments = Formatting.formatFloatingBarSegments(snap)
+        #expect(segments.map(\.text) == [
+            "Claude 5h 97% W 77% F 63%",
+            "Codex 5h 95% W 81%",
+            "AG 5h 79% W 94%",
+            "Last ⇢ worker-a · PC · 18 (9 local, 9 PC)",
+            "● PC",
+            "● Mac",
+        ])
+        #expect(segments[4].tone == .success)
+        #expect(segments[5].tone == .danger)
+
+        // Missing CLIs auto-hide, and idle workers with no backends stay hidden.
+        var minimal = AppSnapshot()
+        minimal.claude = snap.claude
+        minimal.codex = ProviderQuota(status: .missing)
+        minimal.antigravity = ProviderQuota(status: .missing)
+        #expect(Formatting.formatMenuBarTitle(minimal, prefs: DisplayPreferences()) == "C 97·77·63")
+        #expect(Formatting.formatFloatingBarSegments(minimal).map(\.text) == ["Claude 5h 97% W 77% F 63%"])
+    }
+}

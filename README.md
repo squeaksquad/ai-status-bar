@@ -1,0 +1,101 @@
+# AI Status Bar
+
+A lightweight, dependency-free macOS menu-bar app (plus an optional floating status pill) showing live subscription quota windows across **Claude Code**, **Codex**, and **Antigravity**, alongside optional local/remote OpenAI-compatible backend health checks and worker run counters.
+
+Works across any editor or harness (T3 Code, OpenCode, Claude Code, `agy`, terminal workflows) because it sits in the macOS menu bar and polls the installed CLIs directly.
+
+## Features
+
+- **Live subscription quotas & reset countdowns:**
+  - **Claude** (`5h`, `Weekly`, model-scoped `Fable`): queried via `claude` control protocol (without starting a conversation or touching your plan's message flow, and ignoring `ANTHROPIC_API_KEY` overrides).
+  - **Codex** (`5h`, `Weekly`): queried via `codex app-server` JSON-RPC (`account/rateLimits/read`), using either ChatGPT Desktop's bundled Codex CLI or `codex` on `PATH`.
+  - **Antigravity** (`Gemini Models` and `Claude and GPT models`, `5h` & `Weekly`): queried via `agy usage --json` (requires Antigravity CLI v1.5.22+).
+- **Auto-hides missing CLIs:** Only installed providers appear in your menu bar, dropdown, and floating pill.
+- **Compact or full menu bar:** Toggle between compact (`C 97·77·63  X 95·81  G 79·94`) and full (`Claude 5h 97% W 77% F 63% | ...`), or hide individual providers.
+- **Optional floating status pill:** Borderless, draggable, always-on-top dark pill with color-coded warning/danger thresholds (`<30%` amber, `<15%` red) and manual refresh (`↻`).
+- **Optional OpenAI-compatible backend health & worker log:** Configure any number of `/v1/models` endpoints and optionally watch a privacy-safe JSONL worker log (`worker-runs.jsonl`) for live/daily offloading counts.
+- **Launch at Login toggle:** Opt-in via the menu bar dropdown (`~/Library/LaunchAgents/io.github.squeaksquad.ai-status-bar.plist`).
+
+## Requirements
+
+- **macOS 14+** (Sonoma or newer)
+- **Swift toolchain** (Xcode Command Line Tools: `xcode-select --install`)
+- Any subset of:
+  - **Claude Code CLI** (`claude` signed in to a Claude subscription)
+  - **Codex CLI** (installed via ChatGPT Desktop or `codex` on `PATH`, signed in)
+  - **Antigravity CLI** (`agy` v1.5.22+ signed in with Google)
+
+## Install & Run
+
+```sh
+git clone https://github.com/squeaksquad/ai-status-bar.git ~/Developer/ai-status-bar
+cd ~/Developer/ai-status-bar
+./build.sh --launch
+```
+
+This builds a release binary, packages `~/Applications/AIStatusBar.app` (ad-hoc signed), and launches it in the menu bar.
+
+To run tests or inspect live probe output as JSON from the command line:
+
+```sh
+./build.sh --test   # or `swift test` with full Xcode installed
+~/Applications/AIStatusBar.app/Contents/MacOS/AIStatusBar --probe-once
+```
+
+## Optional Configuration (`~/.config/ai-status-bar/config.json`)
+
+With no config file, AI Status Bar runs zero network probes and only monitors installed CLI quotas (plus `~/.local/state/ai-status-bar/worker-runs.jsonl` if present).
+
+To monitor local or remote OpenAI-compatible inference servers (Ollama, LM Studio, oMLX, vLLM, etc.), copy [`config.example.json`](config.example.json) to `~/.config/ai-status-bar/config.json`:
+
+```json
+{
+  "backends": [
+    {
+      "id": "local",
+      "name": "Local LLM (oMLX / Ollama)",
+      "shortName": "Local",
+      "url": "http://127.0.0.1:8000/v1/models",
+      "timeoutSeconds": 2.0
+    },
+    {
+      "id": "remote",
+      "name": "Remote Worker (OpenCode)",
+      "shortName": "Remote",
+      "opencodeConfig": "~/.config/opencode/opencode.json",
+      "opencodeProviderPath": "providers.remote.settings",
+      "timeoutSeconds": 2.5,
+      "retries": 1
+    }
+  ],
+  "workerLogPath": "~/.local/state/ai-status-bar/worker-runs.jsonl",
+  "localityLabels": {
+    "local": "local",
+    "pc": "PC",
+    "cloud": "cloud"
+  }
+}
+```
+
+Backend entry options:
+- Direct HTTP check: set `"url"` (e.g. `http://127.0.0.1:11434/v1/models`) and optionally `"apiKey"` (supports `{env:VAR_NAME}` references).
+- OpenCode config pointer: set `"opencodeProviderPath"` (dot-separated key path in `~/.config/opencode/opencode.json`, e.g. `provider.omlx.options` or `providers.myserver.settings`) to read `baseURL` and `apiKey` dynamically without duplicating secrets.
+
+Environment overrides:
+- `AI_STATUS_BAR_CONFIG`: override the config file path.
+- `AI_STATUS_BAR_LOG`: override the `worker-runs.jsonl` path.
+
+## Worker Run JSONL Schema (Optional)
+
+Any external wrapper script can emit metadata-only `start` and `end` JSON lines to `~/.local/state/ai-status-bar/worker-runs.jsonl`:
+
+```json
+{"ts":1796670000.1,"run_id":"1796670000100-4210","pid":4210,"event":"start","agent":"local-worker","backend":"omlx","locality":"local","mode":"tools"}
+{"ts":1796670004.3,"run_id":"1796670000100-4210","pid":4210,"event":"end","agent":"local-worker","backend":"omlx","locality":"local","mode":"tools","duration_s":4.2,"exit_code":0,"outcome":"succeeded"}
+```
+
+No prompts, file paths, or command outputs are ever read or required. Unmatched `start` events automatically check PID liveness so crashed runs do not remain stuck as running.
+
+## License
+
+MIT

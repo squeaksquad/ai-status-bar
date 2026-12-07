@@ -1,0 +1,26 @@
+{
+  "backends": [
+    {
+      "id": "local",
+      "name": "Local LLM (oMLX / Ollama)",
+      "shortName": "Local",
+      "url": "http://127.0.0.1:8000/v1/models",
+      "timeoutSeconds": 2.0
+    },
+    {
+      "id": "remote",
+      "name": "Remote Worker (OpenCode)",
+      "shortName": "Remote",
+      "opencodeConfig": "~/.config/opencode/opencode.json",
+      "opencodeProviderPath": "providers.remote.settings",
+      "timeoutSeconds": 2.5,
+      "retries": 1
+    }
+  ],
+  "workerLogPath": "~/.local/state/ai-status-bar/worker-runs.jsonl",
+  "localityLabels": {
+    "local": "local",
+    "pc": "PC",
+    "cloud": "cloud"
+  }
+}
