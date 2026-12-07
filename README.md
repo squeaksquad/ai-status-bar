@@ -18,14 +18,18 @@ Works across any editor or harness (T3 Code, OpenCode, Claude Code, `agy`, termi
 
 ## Requirements
 
-- **macOS 14+** (Sonoma or newer)
-- **Swift toolchain** (Xcode Command Line Tools: `xcode-select --install`)
+- **macOS 14+** (Sonoma or newer; Apple Silicon or Intel)
 - Any subset of:
   - **Claude Code CLI** (`claude` signed in to a Claude subscription)
   - **Codex CLI** (installed via ChatGPT Desktop or `codex` on `PATH`, signed in)
   - **Antigravity CLI** (`agy` v1.5.22+ signed in with Google)
+- **Building from source only:** Xcode Command Line Tools (`xcode-select --install`)
 
 ## Install & Run
+
+Download **`AIStatusBar-0.1.0.dmg`** from [GitHub Releases](https://github.com/squeaksquad/ai-status-bar/releases/latest), open it, and drag `AIStatusBar.app` to `/Applications`. Releases are Universal binaries (`arm64` + `x86_64`), Developer ID signed, and notarized by Apple.
+
+### Build from source
 
 ```sh
 git clone https://github.com/squeaksquad/ai-status-bar.git ~/Developer/ai-status-bar
@@ -39,7 +43,16 @@ To run tests or inspect live probe output as JSON from the command line:
 
 ```sh
 ./build.sh --test   # or `swift test` with full Xcode installed
-~/Applications/AIStatusBar.app/Contents/MacOS/AIStatusBar --probe-once
+/Applications/AIStatusBar.app/Contents/MacOS/AIStatusBar --probe-once
+```
+
+### Releasing (Developer ID + Notarization)
+
+```sh
+CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+NOTARY_PROFILE="your-notarytool-profile" \
+VERSION="0.1.0" \
+./scripts/build-release.sh
 ```
 
 ## Optional Configuration (`~/.config/ai-status-bar/config.json`)

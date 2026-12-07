@@ -17,13 +17,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var installedExecutablePath: String {
-        let appBinary = FileManager.default.homeDirectoryForCurrentUser
+        if Bundle.main.bundleURL.pathExtension == "app",
+           let execPath = Bundle.main.executablePath,
+           FileManager.default.isExecutableFile(atPath: execPath) {
+            return execPath
+        }
+        let systemApp = "/Applications/AIStatusBar.app/Contents/MacOS/AIStatusBar"
+        if FileManager.default.isExecutableFile(atPath: systemApp) {
+            return systemApp
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Applications/AIStatusBar.app/Contents/MacOS/AIStatusBar")
             .path
-        if FileManager.default.isExecutableFile(atPath: appBinary) {
-            return appBinary
-        }
-        return Bundle.main.executablePath ?? appBinary
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
