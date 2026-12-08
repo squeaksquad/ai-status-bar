@@ -49,6 +49,8 @@ echo "Built architectures: $FINAL_ARCHS"
   exit 1
 }
 
+cp "$ROOT/Resources/AppIcon.icns" "$DIST_APP/Contents/Resources/AppIcon.icns"
+
 cat > "$DIST_APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -56,6 +58,8 @@ cat > "$DIST_APP/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>AIStatusBar</string>
     <key>CFBundleIdentifier</key>

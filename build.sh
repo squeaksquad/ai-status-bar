@@ -54,6 +54,8 @@ mkdir -p "$OUT_APP/Contents/MacOS" "$OUT_APP/Contents/Resources"
 cp "$BIN_PATH" "$OUT_APP/Contents/MacOS/AIStatusBar"
 chmod +x "$OUT_APP/Contents/MacOS/AIStatusBar"
 
+cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$OUT_APP/Contents/Resources/AppIcon.icns"
+
 cat > "$OUT_APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -61,6 +63,8 @@ cat > "$OUT_APP/Contents/Info.plist" <<'PLIST'
 <dict>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>AIStatusBar</string>
     <key>CFBundleIdentifier</key>
