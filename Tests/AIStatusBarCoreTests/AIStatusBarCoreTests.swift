@@ -224,6 +224,17 @@ struct AIStatusBarCoreTests {
 
     // MARK: - Worker log
 
+    @Test("Resolves {file:} secret references, trimming whitespace and returning empty when missing")
+    func resolveFileSecretRef() throws {
+        let keyURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ai-status-bar-key-\(UUID().uuidString).key")
+        try "sk-test-123\n".write(to: keyURL, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: keyURL) }
+        #expect(Probes.resolveSecretRef("{file:\(keyURL.path)}", environment: [:]) == "sk-test-123")
+        #expect(Probes.resolveSecretRef("{file:/nonexistent/\(UUID().uuidString)}", environment: [:]) == "")
+        #expect(Probes.resolveSecretRef("{env:K}", environment: ["K": " v "]) == "v")
+    }
+
     @Test("Summarizes worker JSONL runs, PID liveness, cutoff filtering, and locality counts")
     func workerLogSummarize() {
         let now = Date(timeIntervalSince1970: 1_796_670_000)

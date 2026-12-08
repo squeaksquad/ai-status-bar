@@ -537,6 +537,13 @@ public enum Probes {
             let varName = String(trimmed[start..<end])
             return (environment[varName] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        if trimmed.hasPrefix("{file:") && trimmed.hasSuffix("}") {
+            let start = trimmed.index(trimmed.startIndex, offsetBy: 6)
+            let end = trimmed.index(before: trimmed.endIndex)
+            let path = AppConfig.expandTilde(String(trimmed[start..<end]))
+            let contents = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+            return contents.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         return trimmed
     }
 
