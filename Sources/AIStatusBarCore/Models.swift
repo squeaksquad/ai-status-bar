@@ -221,19 +221,22 @@ public struct AppSnapshot: Sendable, Equatable, Codable {
     public var antigravity: ProviderQuota
     public var backends: BackendHealth
     public var workers: WorkerRunSummary
+    public var localSessions: [LocalModelSession]
 
     public init(
         claude: ProviderQuota = .initial,
         codex: ProviderQuota = .initial,
         antigravity: ProviderQuota = .initial,
         backends: BackendHealth = .initial,
-        workers: WorkerRunSummary = .empty
+        workers: WorkerRunSummary = .empty,
+        localSessions: [LocalModelSession] = []
     ) {
         self.claude = claude
         self.codex = codex
         self.antigravity = antigravity
         self.backends = backends
         self.workers = workers
+        self.localSessions = localSessions
     }
 }
 

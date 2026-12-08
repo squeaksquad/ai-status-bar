@@ -328,4 +328,77 @@ struct AIStatusBarCoreTests {
         #expect(Formatting.formatMenuBarTitle(minimal, prefs: DisplayPreferences()) == "C 97·77·63")
         #expect(Formatting.formatFloatingBarSegments(minimal).map(\.text) == ["Claude 5h 97% W 77% F 63%"])
     }
+
+    // MARK: - OpenCode local sessions
+
+    @Test("Derives provider id and busy state from OpenCode session rows")
+    func openCodeSessionState() {
+        #expect(OpenCodeSessions.providerID(fromDotPath: "providers.strata.settings") == "strata")
+        #expect(OpenCodeSessions.providerID(fromDotPath: "provider.lm-studio.options") == "lm-studio")
+        #expect(OpenCodeSessions.providerID(fromDotPath: nil) == nil)
+
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let recent = now.addingTimeInterval(-30)
+        #expect(OpenCodeSessions.isBusy(timeBusy: 100, timeIdle: nil, updatedAt: recent, now: now))
+        #expect(OpenCodeSessions.isBusy(timeBusy: 200, timeIdle: 100, updatedAt: recent, now: now))
+        #expect(!OpenCodeSessions.isBusy(timeBusy: 100, timeIdle: 200, updatedAt: recent, now: now))
+        #expect(!OpenCodeSessions.isBusy(timeBusy: nil, timeIdle: nil, updatedAt: recent, now: now))
+        #expect(!OpenCodeSessions.isBusy(timeBusy: 100, timeIdle: nil, updatedAt: now.addingTimeInterval(-3600), now: now))
+    }
+
+    @Test("Sums message tokens and reads the model context limit")
+    func openCodeContextTokens() {
+        let msg = #"{"tokens":{"input":602,"output":277,"reasoning":511,"cache":{"read":19846,"write":0}}}"#
+        #expect(OpenCodeSessions.contextTokens(fromMessageData: Data(msg.utf8)) == 21236)
+        #expect(OpenCodeSessions.contextTokens(fromMessageData: Data(#"{"content":[]}"#.utf8)) == nil)
+
+        let cfg: [String: Any] = ["providers": ["strata": ["models": ["qwen": ["limit": ["context": 131072]]]]]]
+        #expect(OpenCodeSessions.contextLimit(providerID: "strata", modelID: "qwen", openCodeConfig: cfg) == 131072)
+        #expect(OpenCodeSessions.contextLimit(providerID: "strata", modelID: "other", openCodeConfig: cfg) == nil)
+    }
+
+    @Test("Shows a busy local session in the menu bar and floating pill")
+    func formatsBusyLocalSession() {
+        var snap = AppSnapshot()
+        snap.claude = ProviderQuota(status: .missing)
+        snap.codex = ProviderQuota(status: .missing)
+        snap.antigravity = ProviderQuota(status: .missing)
+        snap.backends = BackendHealth(items: [BackendStatus(id: "strata", name: "Strata", shortName: "PC", online: true)])
+        let session = LocalModelSession(
+            sessionId: "s1", backendId: "strata", title: "Disk cleanup", modelID: "qwen",
+            busy: true, contextTokens: 21236, contextLimit: 131072, outputTokensPerSecond: 215.6, updatedAt: Date()
+        )
+        #expect(Formatting.formatContext(session) == "ctx 21.2k/131k (16%)")
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: DisplayPreferences()) == "AI")
+
+        snap.localSessions = [session]
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: DisplayPreferences()) == "⇢ PC 16% 216t/s")
+        var full = DisplayPreferences()
+        full.compactMenuBar = false
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: full) == "PC generating · ctx 21.2k/131k (16%) · 216 tok/s")
+        #expect(Formatting.formatFloatingBarSegments(snap).map(\.text) == ["● PC busy 16%"])
+    }
+
+    @Test("Computes decode speed and absolute reset times")
+    func decodeSpeedAndResetMoment() {
+        let msg = #"{"time":{"created":0,"firstToken":1000,"streamed":5000,"completed":9000},"tokens":{"output":300,"reasoning":500}}"#
+        let sample = OpenCodeSessions.decodeSample(fromMessageData: Data(msg.utf8))
+        #expect(sample?.tokens == 800)
+        #expect(sample?.seconds == 4)
+        #expect(OpenCodeSessions.tokensPerSecond([(800, 4), (200, 1)]) == 200)
+        #expect(OpenCodeSessions.tokensPerSecond([]) == nil)
+        #expect(OpenCodeSessions.decodeSample(fromMessageData: Data(#"{"time":{"firstToken":1,"streamed":2},"tokens":{"output":5}}"#.utf8)) == nil)
+
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York")!
+        let locale = Locale(identifier: "en_US")
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 22, minute: 0))!
+        let later = cal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 23, minute: 30))!
+        let tomorrow = cal.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 3, minute: 19))!
+        let friday = cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 14, minute: 0))!
+        #expect(Formatting.formatResetMoment(later, now: now, calendar: cal, locale: locale)?.replacingOccurrences(of: "\u{202F}", with: " ") == "11:30 PM")
+        #expect(Formatting.formatResetMoment(tomorrow, now: now, calendar: cal, locale: locale)?.replacingOccurrences(of: "\u{202F}", with: " ") == "tomorrow 3:19 AM")
+        #expect(Formatting.formatResetMoment(friday, now: now, calendar: cal, locale: locale)?.replacingOccurrences(of: "\u{202F}", with: " ") == "Fri, Dec 11 at 2:00 PM")
+        #expect(Formatting.formatResetMoment(now.addingTimeInterval(-5), now: now, calendar: cal, locale: locale) == nil)
+    }
 }

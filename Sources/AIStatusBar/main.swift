@@ -17,7 +17,8 @@ if CommandLine.arguments.contains("--probe-once") {
             codex: await codex,
             antigravity: await agy,
             backends: await backends,
-            workers: workers
+            workers: workers,
+            localSessions: OpenCodeSessions.read(backends: config.backends)
         )
 
         let encoder = JSONEncoder()

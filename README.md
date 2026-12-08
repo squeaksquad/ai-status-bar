@@ -14,6 +14,7 @@ Works across any editor or harness (T3 Code, OpenCode, Claude Code, `agy`, termi
 - **Compact or full menu bar:** Toggle between compact (`C 97·77·63  X 95·81  G 79·94`) and full (`Claude 5h 97% W 77% F 63% | ...`), or hide individual providers.
 - **Optional floating status pill:** Borderless, draggable, always-on-top dark pill with color-coded warning/danger thresholds (`<30%` amber, `<15%` red) and manual refresh (`↻`).
 - **Optional OpenAI-compatible backend health & worker log:** Configure any number of `/v1/models` endpoints and optionally watch a privacy-safe JSONL worker log (`worker-runs.jsonl`) for live/daily offloading counts.
+- **Live OpenCode session activity:** For backends tied to an OpenCode provider, reads OpenCode's session database (`~/.local/share/opencode/opencode.db`, read-only, every 5 s) to show which sessions on that backend are generating and how full their context window is, plus decode speed (`⇢ PC 16% 216t/s`, `ctx 21.2k/131k · 216 tok/s`). Works with any harness that drives `opencode serve`, such as T3 Code or OpenCode Desktop.
 - **Launch at Login toggle:** Opt-in via the menu bar dropdown (`~/Library/LaunchAgents/io.github.squeaksquad.ai-status-bar.plist`).
 
 ## Requirements
@@ -97,6 +98,10 @@ Backend entry options:
 Environment overrides:
 - `AI_STATUS_BAR_CONFIG`: override the config file path.
 - `AI_STATUS_BAR_LOG`: override the `worker-runs.jsonl` path.
+
+## OpenCode Session Activity
+
+A backend's OpenCode provider id comes from the segment after `providers.` in `opencodeProviderPath` (`providers.strata.settings` → `strata`), or set `"opencodeProviderID"` explicitly. Context is the token total of the session's latest completed reply; the limit comes from `limit.context` of that model in the OpenCode config. Decode speed is output + reasoning tokens over streaming time (first token → stream end), token-weighted across the session's last 5 replies, skipping replies under 32 tokens or 0.25 s. A session marked busy with no update for 15 minutes is treated as abandoned.
 
 ## Worker Run JSONL Schema (Optional)
 

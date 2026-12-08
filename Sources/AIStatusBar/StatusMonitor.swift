@@ -24,6 +24,8 @@ final class StatusMonitor {
     private var quotaTimer: Timer?
     private var backendTimer: Timer?
     private var uiTimer: Timer?
+    private var sessionTimer: Timer?
+    private var isReadingSessions = false
     private var wakeObserver: NSObjectProtocol?
 
     private var watchedDirectoryPath: String?
@@ -62,6 +64,11 @@ final class StatusMonitor {
                 self?.reloadWorkerLog(notify: true)
             }
         }
+        sessionTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.reloadLocalSessions()
+            }
+        }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
             object: nil,
@@ -77,6 +84,8 @@ final class StatusMonitor {
         quotaTimer?.invalidate()
         backendTimer?.invalidate()
         uiTimer?.invalidate()
+        sessionTimer?.invalidate()
+        sessionTimer = nil
         quotaTimer = nil
         backendTimer = nil
         uiTimer = nil
@@ -120,10 +129,36 @@ final class StatusMonitor {
         }
     }
 
+    /// Reads OpenCode's session DB off the main thread; notifies only when something changed.
+    func reloadLocalSessions() {
+        guard !isReadingSessions else { return }
+        let backends = config.backends
+        guard !backends.isEmpty else {
+            if !snapshot.localSessions.isEmpty {
+                snapshot.localSessions = []
+                onUpdate?()
+            }
+            return
+        }
+        isReadingSessions = true
+        Task.detached(priority: .utility) { [weak self] in
+            let sessions = OpenCodeSessions.read(backends: backends)
+            await MainActor.run {
+                guard let self else { return }
+                self.isReadingSessions = false
+                if self.snapshot.localSessions != sessions {
+                    self.snapshot.localSessions = sessions
+                    self.onUpdate?()
+                }
+            }
+        }
+    }
+
     func refreshAll() {
         config = AppConfig.load()
         setupWorkerLogWatcherIfNeeded()
         reloadWorkerLog(notify: false)
+        reloadLocalSessions()
         refreshQuotas()
         refreshBackends()
         onUpdate?()

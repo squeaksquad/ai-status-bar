@@ -8,6 +8,9 @@ public struct BackendConfig: Sendable, Equatable, Codable {
     public let apiKey: String?
     public let opencodeConfig: String?
     public let opencodeProviderPath: String?
+    /// OpenCode provider id whose sessions count as this backend's activity.
+    /// Defaults to the segment after `providers.` in `opencodeProviderPath`.
+    public let opencodeProviderID: String?
     public let timeoutSeconds: Double?
     public let retries: Int?
 
@@ -19,6 +22,7 @@ public struct BackendConfig: Sendable, Equatable, Codable {
         apiKey: String? = nil,
         opencodeConfig: String? = nil,
         opencodeProviderPath: String? = nil,
+        opencodeProviderID: String? = nil,
         timeoutSeconds: Double? = nil,
         retries: Int? = nil
     ) {
@@ -29,6 +33,7 @@ public struct BackendConfig: Sendable, Equatable, Codable {
         self.apiKey = apiKey
         self.opencodeConfig = opencodeConfig
         self.opencodeProviderPath = opencodeProviderPath
+        self.opencodeProviderID = opencodeProviderID
         self.timeoutSeconds = timeoutSeconds
         self.retries = retries
     }

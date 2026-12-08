@@ -195,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .ok where !quota.windows.isEmpty:
             for w in quota.windows {
                 let pct = Int(w.remainingPercent.rounded())
-                let resetText = Formatting.formatRelativeReset(w.resetsAt, now: now).map { " · resets in \($0)" } ?? ""
+                let resetText = Formatting.formatResetSuffix(w.resetsAt, now: now)
                 let line = "  \(w.label): \(pct)% left\(resetText)"
                 let tone = Formatting.toneForRemaining(w.remainingPercent)
                 menu.addItem(makeInfoItem(line, color: tone == .normal ? .labelColor : menuColor(for: tone)))
@@ -237,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(makeInfoItem("  \(groupName)", color: .secondaryLabelColor))
             for w in grouped[groupName] ?? [] {
                 let pct = Int(w.remainingPercent.rounded())
-                let resetText = Formatting.formatRelativeReset(w.resetsAt, now: now).map { " · resets in \($0)" } ?? ""
+                let resetText = Formatting.formatResetSuffix(w.resetsAt, now: now)
                 let line = "    \(w.label): \(pct)% left\(resetText)"
                 let tone = Formatting.toneForRemaining(w.remainingPercent)
                 menu.addItem(makeInfoItem(line, color: tone == .normal ? .labelColor : menuColor(for: tone)))
@@ -255,7 +255,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 text = "  \(backend.name): ● Not configured"
                 color = .secondaryLabelColor
             } else if backend.online == true {
-                text = "  \(backend.name): ● Online"
+                let speed = snap.localSessions.first(where: { $0.backendId == backend.id && $0.outputTokensPerSecond != nil })
+                    .flatMap { Formatting.formatTokensPerSecond($0.outputTokensPerSecond) }
+                text = "  \(backend.name): ● Online" + (speed.map { " · \($0)" } ?? "")
                 color = .systemGreen
             } else if backend.online == false {
                 text = "  \(backend.name): ● Offline"
@@ -265,6 +267,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 color = .secondaryLabelColor
             }
             menu.addItem(makeInfoItem(text, color: color))
+
+            for session in snap.localSessions.filter({ $0.backendId == backend.id }).prefix(3) {
+                let ctxTone = Formatting.toneForContext(session.contextPercent)
+                let sessionColor: NSColor = ctxTone != .normal
+                    ? menuColor(for: ctxTone)
+                    : (session.busy ? .labelColor : .secondaryLabelColor)
+                menu.addItem(makeInfoItem("    \(Formatting.formatSessionLine(session))", color: sessionColor))
+            }
         }
 
         let statusLine = Formatting.formatWorkerStatusLine(

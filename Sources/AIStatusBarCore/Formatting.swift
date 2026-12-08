@@ -50,6 +50,43 @@ public enum Formatting {
         return "\(mins)m"
     }
 
+    /// Absolute reset time: `3:19 AM`, `tomorrow 3:19 AM`, or `Fri Dec 11, 2:00 PM`.
+    public static func formatResetMoment(
+        _ date: Date?,
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        locale: Locale = .current
+    ) -> String? {
+        guard let date, date > now else { return nil }
+        let fmt = DateFormatter()
+        fmt.calendar = calendar
+        fmt.timeZone = calendar.timeZone
+        fmt.locale = locale
+        if calendar.isDate(date, inSameDayAs: now) {
+            fmt.setLocalizedDateFormatFromTemplate("jmm")
+            return fmt.string(from: date)
+        }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(date, inSameDayAs: tomorrow) {
+            fmt.setLocalizedDateFormatFromTemplate("jmm")
+            return "tomorrow \(fmt.string(from: date))"
+        }
+        fmt.setLocalizedDateFormatFromTemplate("EEEMMMdjmm")
+        return fmt.string(from: date)
+    }
+
+    /// `resets in 4h 23m (3:19 AM)`, or an empty string when there is no future reset.
+    public static func formatResetSuffix(_ date: Date?, now: Date = Date()) -> String {
+        guard let relative = formatRelativeReset(date, now: now) else { return "" }
+        let moment = formatResetMoment(date, now: now).map { " (\($0))" } ?? ""
+        return " · resets in \(relative)\(moment)"
+    }
+
+    public static func formatTokensPerSecond(_ tps: Double?) -> String? {
+        guard let tps, tps > 0 else { return nil }
+        return "\(Int(tps.rounded())) tok/s"
+    }
+
     public static func formatLocalityLabel(_ locality: String, labels: [String: String]? = nil) -> String {
         if let custom = labels?[locality], !custom.isEmpty {
             return custom
@@ -103,6 +140,67 @@ public enum Formatting {
         return " · \(counts.total)\(breakdown)"
     }
 
+    public static func formatTokenCount(_ n: Int) -> String {
+        if n >= 1000 {
+            let k = Double(n) / 1000
+            return k >= 100 ? "\(Int(k.rounded()))k" : String(format: "%.1fk", k)
+        }
+        return "\(n)"
+    }
+
+    public static func toneForContext(_ percent: Double?) -> StatusTone {
+        guard let percent else { return .normal }
+        if percent >= 90 { return .danger }
+        if percent >= 75 { return .warning }
+        return .normal
+    }
+
+    /// `ctx 20.4k/131k (16%)`, or nil when no completed reply has reported tokens yet.
+    public static func formatContext(_ session: LocalModelSession) -> String? {
+        guard let used = session.contextTokens else { return nil }
+        guard let limit = session.contextLimit, let pct = session.contextPercent else {
+            return "ctx \(formatTokenCount(used))"
+        }
+        return "ctx \(formatTokenCount(used))/\(formatTokenCount(limit)) (\(Int(pct.rounded()))%)"
+    }
+
+    public static func formatSessionLine(_ session: LocalModelSession, now: Date = Date()) -> String {
+        let state: String
+        if session.busy {
+            state = "● generating"
+        } else {
+            let ago = formatRelativeReset(now.addingTimeInterval(now.timeIntervalSince(session.updatedAt)), now: now)
+            state = "○ idle" + (ago.map { " \($0) ago" } ?? "")
+        }
+        var title = session.title.isEmpty ? "Untitled session" : session.title
+        if title.count > 40 { title = String(title.prefix(39)) + "…" }
+        let ctx = formatContext(session).map { " · \($0)" } ?? ""
+        let speed = formatTokensPerSecond(session.outputTokensPerSecond).map { " · \($0)" } ?? ""
+        return "\(state) · \(title)\(ctx)\(speed)"
+    }
+
+    public static func backendShortName(_ backendId: String, in snapshot: AppSnapshot) -> String {
+        snapshot.backends.items.first(where: { $0.id == backendId })?.shortName ?? backendId
+    }
+
+    /// Summary of the busiest local-model session, for the menu bar and floating pill.
+    public static func activeLocalSession(_ snapshot: AppSnapshot) -> (compact: String, full: String, tone: StatusTone)? {
+        let busy = snapshot.localSessions.filter(\.busy)
+        guard let first = busy.first else { return nil }
+        let name = backendShortName(first.backendId, in: snapshot)
+        let extra = busy.count > 1 ? " +\(busy.count - 1)" : ""
+        let pct = first.contextPercent.map { " \(Int($0.rounded()))%" } ?? ""
+        let ctx = formatContext(first).map { " · \($0)" } ?? ""
+        let speed = formatTokensPerSecond(first.outputTokensPerSecond)
+        let compactSpeed = first.outputTokensPerSecond.map { " \(Int($0.rounded()))t/s" } ?? ""
+        let ctxTone = toneForContext(first.contextPercent)
+        return (
+            "⇢ \(name)\(extra)\(pct)\(compactSpeed)",
+            "\(name) generating\(extra)\(ctx)\(speed.map { " · \($0)" } ?? "")",
+            ctxTone == .normal ? .success : ctxTone
+        )
+    }
+
     public static func shouldShowWorkers(_ snapshot: AppSnapshot) -> Bool {
         !snapshot.backends.items.isEmpty || snapshot.workers.counts.total > 0 || !snapshot.workers.running.isEmpty
     }
@@ -152,10 +250,13 @@ public enum Formatting {
                 parts.append(s)
             }
             if prefs.showWorkers && shouldShowWorkers(snapshot) {
+                let active = activeLocalSession(snapshot)
                 if let first = snapshot.workers.running.first {
                     let place = first.locality == "pc" ? "PC" : (first.locality == "local" ? "Mac" : first.locality)
                     let extra = snapshot.workers.running.count > 1 ? "+\(snapshot.workers.running.count - 1)" : ""
                     parts.append("⇢ \(place)\(extra)")
+                } else if let active {
+                    parts.append(active.compact)
                 } else if snapshot.workers.counts.total > 0 {
                     let c = snapshot.workers.counts
                     if c.local > 0 && c.pc > 0 {
@@ -182,7 +283,16 @@ public enum Formatting {
             parts.append(s)
         }
         if prefs.showWorkers && shouldShowWorkers(snapshot) {
-            parts.append(formatWorkerStatusLine(snapshot.workers, localityLabels: localityLabels).text)
+            let workers = snapshot.workers
+            let workerLineIsIdle = workers.running.isEmpty && workers.last == nil
+            if let active = activeLocalSession(snapshot) {
+                if !workerLineIsIdle {
+                    parts.append(formatWorkerStatusLine(workers, localityLabels: localityLabels).text)
+                }
+                parts.append(active.full)
+            } else {
+                parts.append(formatWorkerStatusLine(workers, localityLabels: localityLabels).text)
+            }
         }
         return parts.isEmpty ? "AI Status" : parts.joined(separator: " | ")
     }
@@ -213,7 +323,8 @@ public enum Formatting {
             segments.append(agSeg)
         }
 
-        if shouldShowWorkers(snapshot) {
+        let workerLineIsIdle = snapshot.workers.running.isEmpty && snapshot.workers.last == nil
+        if shouldShowWorkers(snapshot) && !(workerLineIsIdle && activeLocalSession(snapshot) != nil) {
             let workers = formatWorkerStatusLine(snapshot.workers, localityLabels: localityLabels)
             segments.append(BarSegment(text: workers.text, tone: workers.tone))
         }
@@ -229,7 +340,14 @@ public enum Formatting {
             } else {
                 tone = .normal
             }
-            segments.append(BarSegment(text: "● \(item.shortName)", tone: tone))
+            let busy = snapshot.localSessions.filter { $0.busy && $0.backendId == item.id }
+            if let first = busy.first, item.online != false {
+                let pct = first.contextPercent.map { " \(Int($0.rounded()))%" } ?? ""
+                let ctxTone = toneForContext(first.contextPercent)
+                segments.append(BarSegment(text: "● \(item.shortName) busy\(pct)", tone: ctxTone == .normal ? tone : ctxTone))
+            } else {
+                segments.append(BarSegment(text: "● \(item.shortName)", tone: tone))
+            }
         }
 
         if segments.isEmpty {
