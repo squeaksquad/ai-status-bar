@@ -401,4 +401,45 @@ struct AIStatusBarCoreTests {
         #expect(Formatting.formatResetMoment(friday, now: now, calendar: cal, locale: locale)?.replacingOccurrences(of: "\u{202F}", with: " ") == "Fri, Dec 11 at 2:00 PM")
         #expect(Formatting.formatResetMoment(now.addingTimeInterval(-5), now: now, calendar: cal, locale: locale) == nil)
     }
+
+    // MARK: - Updates
+
+    @Test("Compares dotted versions")
+    func compareVersions() throws {
+        let v012 = try #require(AppVersion("0.1.2"))
+        #expect(try #require(AppVersion("v0.1.10")) > v012)
+        #expect(try #require(AppVersion("0.2")) > v012)
+        #expect(try #require(AppVersion("0.1.2.0")) == v012)
+        #expect(try #require(AppVersion("0.1.2-beta.1")) == v012)
+        #expect(AppVersion("abc") == nil)
+        #expect(AppVersion("1..2") == nil)
+    }
+
+    @Test("Parses GitHub latest release and picks DMG asset")
+    func parseLatestRelease() throws {
+        let json = """
+        {"tag_name":"v0.1.3","html_url":"https://github.com/squeaksquad/ai-status-bar/releases/tag/v0.1.3",
+         "draft":false,"prerelease":false,"body":"notes",
+         "assets":[{"name":"checksums.txt","browser_download_url":"https://example.com/c.txt"},
+                   {"name":"AIStatusBar-0.1.3.dmg","browser_download_url":"https://github.com/x/AIStatusBar-0.1.3.dmg"}]}
+        """.data(using: .utf8)!
+        let release = try #require(Updates.parseLatestRelease(json))
+        #expect(release.version.description == "0.1.3")
+        #expect(release.dmgURL?.lastPathComponent == "AIStatusBar-0.1.3.dmg")
+        #expect(Updates.newerRelease(release, than: AppVersion("0.1.2")) != nil)
+        #expect(Updates.newerRelease(release, than: AppVersion("0.1.3")) == nil)
+        #expect(Updates.newerRelease(release, than: nil) == nil)
+
+        let pre = """
+        {"tag_name":"v0.2.0","html_url":"https://github.com/x","prerelease":true,"assets":[]}
+        """.data(using: .utf8)!
+        #expect(Updates.parseLatestRelease(pre) == nil)
+    }
+
+    @Test("Parses codesign TeamIdentifier")
+    func parseTeamIdentifier() {
+        #expect(Updates.parseTeamIdentifier(codesignOutput: "Identifier=x\nTeamIdentifier=H674XZA5GP\n") == "H674XZA5GP")
+        #expect(Updates.parseTeamIdentifier(codesignOutput: "Signature=adhoc\nTeamIdentifier=not set\n") == nil)
+        #expect(Updates.parseTeamIdentifier(codesignOutput: "") == nil)
+    }
 }

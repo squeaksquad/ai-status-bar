@@ -15,6 +15,7 @@ Works across any editor or harness (T3 Code, OpenCode, Claude Code, `agy`, termi
 - **Optional floating status pill:** Borderless, draggable, always-on-top dark pill with color-coded warning/danger thresholds (`<30%` amber, `<15%` red) and manual refresh (`↻`).
 - **Optional OpenAI-compatible backend health & worker log:** Configure any number of `/v1/models` endpoints and optionally watch a privacy-safe JSONL worker log (`worker-runs.jsonl`) for live/daily offloading counts.
 - **Live OpenCode session activity:** For backends tied to an OpenCode provider, reads OpenCode's session database (`~/.local/share/opencode/opencode.db`, read-only, every 5 s) to show which sessions on that backend are generating and how full their context window is, plus decode speed (`⇢ PC 16% 216t/s`, `ctx 21.2k/131k · 216 tok/s`). Works with any harness that drives `opencode serve`, such as T3 Code or OpenCode Desktop.
+- **Automatic update checks:** Once a day (and via **Check for Updates…**) queries the GitHub Releases API for a newer version; when one exists the menu bar shows `↑` and the dropdown offers **Install Update**. Installing downloads the release DMG, verifies it is signed by the same Developer ID team and passes Gatekeeper, replaces the app in place, and relaunches. Source (ad-hoc signed) builds open the release page instead. Turn off with **Automatically Check for Updates**.
 - **Launch at Login toggle:** Opt-in via the menu bar dropdown (`~/Library/LaunchAgents/io.github.squeaksquad.ai-status-bar.plist`).
 
 ## Requirements
@@ -58,7 +59,7 @@ VERSION="0.1.2" \
 
 ## Optional Configuration (`~/.config/ai-status-bar/config.json`)
 
-With no config file, AI Status Bar runs zero network probes and only monitors installed CLI quotas (plus `~/.local/state/ai-status-bar/worker-runs.jsonl` if present).
+With no config file, AI Status Bar runs no backend network probes (only the daily GitHub update check, which can be disabled) and only monitors installed CLI quotas (plus `~/.local/state/ai-status-bar/worker-runs.jsonl` if present).
 
 To monitor local or remote OpenAI-compatible inference servers (Ollama, LM Studio, oMLX, vLLM, etc.), copy [`config.example.json`](config.example.json) to `~/.config/ai-status-bar/config.json`:
 

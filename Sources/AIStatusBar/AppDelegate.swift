@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let monitor = StatusMonitor()
+    private let updater = UpdateChecker()
     private var statusItem: NSStatusItem?
     private var floatingPanel: FloatingBarPanel?
     private let menu = NSMenu()
@@ -42,11 +43,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.render()
         }
         monitor.start()
+        updater.onUpdate = { [weak self] in
+            self?.render()
+        }
+        updater.start()
         render()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         monitor.stop()
+        updater.stop()
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -64,11 +70,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func updateStatusItemTitle() {
         guard let button = statusItem?.button else { return }
-        let title = Formatting.formatMenuBarTitle(
+        var title = Formatting.formatMenuBarTitle(
             monitor.snapshot,
             prefs: monitor.preferences,
             localityLabels: monitor.config.localityLabels
         )
+        if updater.available != nil {
+            title += " ↑"
+        }
         let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         button.attributedTitle = NSAttributedString(
             string: title,
@@ -147,6 +156,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshItem.target = self
         menu.addItem(refreshItem)
 
+        addUpdateItems()
+
         let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(handleToggleLaunchAtLogin), keyEquivalent: "")
         loginItem.target = self
         loginItem.state = isLaunchAtLoginEnabled() ? .on : .off
@@ -157,27 +168,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quitItem)
     }
 
-    private func makeHeaderItem(_ title: String, font: NSFont = .systemFont(ofSize: 12, weight: .semibold)) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        item.attributedTitle = NSAttributedString(
+    private static let menuFontSize = NSFont.menuFont(ofSize: 0).pointSize
+    private static let textInset: CGFloat = 22
+    private static let indentStep: CGFloat = 12
+
+    private func makeHeaderItem(_ title: String, font: NSFont? = nil) -> NSMenuItem {
+        makeViewItem(NSAttributedString(
             string: title,
-            attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
-        )
-        return item
+            attributes: [
+                .font: font ?? .systemFont(ofSize: Self.menuFontSize, weight: .bold),
+                .foregroundColor: NSColor.labelColor,
+            ]
+        ), topPadding: 2)
     }
 
     private func makeInfoItem(_ title: String, color: NSColor = .labelColor) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        item.attributedTitle = NSAttributedString(
-            string: title,
+        let (level, text) = Self.splitIndent(title)
+        return makeViewItem(NSAttributedString(
+            string: text,
             attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular),
+                .font: NSFont.monospacedDigitSystemFont(ofSize: Self.menuFontSize, weight: .regular),
                 .foregroundColor: color,
             ]
-        )
+        ), level: level)
+    }
+
+    /// `5h  97%  · resets in 3h 56m (1:09 PM)` with the percentage emphasized and the reset text muted.
+    private func makeQuotaItem(_ window: QuotaWindow, level: Int, now: Date) -> NSMenuItem {
+        let size = Self.menuFontSize
+        let tone = Formatting.toneForRemaining(window.remainingPercent)
+        let pctColor = tone == .normal ? NSColor.labelColor : menuColor(for: tone)
+        let line = NSMutableAttributedString()
+        line.append(NSAttributedString(string: "\(window.label)  ", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular),
+            .foregroundColor: NSColor.labelColor,
+        ]))
+        line.append(NSAttributedString(string: "\(Int(window.remainingPercent.rounded()))%", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .bold),
+            .foregroundColor: pctColor,
+        ]))
+        line.append(NSAttributedString(string: " left", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular),
+            .foregroundColor: NSColor.labelColor,
+        ]))
+        let reset = Formatting.formatResetSuffix(window.resetsAt, now: now)
+        if !reset.isEmpty {
+            line.append(NSAttributedString(string: reset, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: size - 1, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]))
+        }
+        return makeViewItem(line, level: level)
+    }
+
+    /// Disabled menu items are always drawn faded by AppKit; a custom view keeps informational rows at full contrast.
+    private func makeViewItem(_ text: NSAttributedString, level: Int = 0, topPadding: CGFloat = 0) -> NSMenuItem {
+        let label = NSTextField(labelWithAttributedString: text)
+        label.lineBreakMode = .byClipping
+        label.sizeToFit()
+        let inset = Self.textInset + CGFloat(level) * Self.indentStep
+        let height = ceil(label.frame.height) + 5 + topPadding
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: inset + ceil(label.frame.width) + 16, height: height))
+        label.frame.origin = NSPoint(x: inset, y: 2)
+        container.addSubview(label)
+        let item = NSMenuItem(title: text.string, action: nil, keyEquivalent: "")
+        item.view = container
         return item
+    }
+
+    /// Converts the leading-space indentation used in row strings into an indent level.
+    private static func splitIndent(_ title: String) -> (Int, String) {
+        let spaces = title.prefix(while: { $0 == " " }).count
+        return (max(0, spaces / 2 - 1), String(title.dropFirst(spaces)))
     }
 
     private func menuColor(for tone: StatusTone) -> NSColor {
@@ -194,11 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch quota.status {
         case .ok where !quota.windows.isEmpty:
             for w in quota.windows {
-                let pct = Int(w.remainingPercent.rounded())
-                let resetText = Formatting.formatResetSuffix(w.resetsAt, now: now)
-                let line = "  \(w.label): \(pct)% left\(resetText)"
-                let tone = Formatting.toneForRemaining(w.remainingPercent)
-                menu.addItem(makeInfoItem(line, color: tone == .normal ? .labelColor : menuColor(for: tone)))
+                menu.addItem(makeQuotaItem(w, level: 0, now: now))
             }
         case .noPlan:
             menu.addItem(makeInfoItem("  No active subscription plan", color: .secondaryLabelColor))
@@ -234,13 +292,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         for groupName in groupOrder {
-            menu.addItem(makeInfoItem("  \(groupName)", color: .secondaryLabelColor))
+            menu.addItem(makeHeaderItem(groupName, font: .systemFont(ofSize: Self.menuFontSize - 1, weight: .semibold)))
             for w in grouped[groupName] ?? [] {
-                let pct = Int(w.remainingPercent.rounded())
-                let resetText = Formatting.formatResetSuffix(w.resetsAt, now: now)
-                let line = "    \(w.label): \(pct)% left\(resetText)"
-                let tone = Formatting.toneForRemaining(w.remainingPercent)
-                menu.addItem(makeInfoItem(line, color: tone == .normal ? .labelColor : menuColor(for: tone)))
+                menu.addItem(makeQuotaItem(w, level: 1, now: now))
             }
         }
     }
@@ -330,6 +384,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(itemsSubmenuParent)
     }
 
+    private func addUpdateItems() {
+        if let release = updater.available {
+            let title = updater.isInstalling
+                ? "Installing \(release.version)…"
+                : "Install Update \(release.version)…"
+            let item = NSMenuItem(title: title, action: #selector(handleInstallUpdate), keyEquivalent: "")
+            item.target = self
+            item.isEnabled = !updater.isInstalling
+            menu.addItem(item)
+        }
+
+        let checkTitle = updater.isChecking ? "Checking for Updates…" : "Check for Updates…"
+        let checkItem = NSMenuItem(title: checkTitle, action: #selector(handleCheckForUpdates), keyEquivalent: "")
+        checkItem.target = self
+        checkItem.isEnabled = !updater.isChecking && !updater.isInstalling
+        menu.addItem(checkItem)
+
+        let autoItem = NSMenuItem(title: "Automatically Check for Updates", action: #selector(handleToggleAutoUpdate), keyEquivalent: "")
+        autoItem.target = self
+        autoItem.state = updater.autoCheckEnabled ? .on : .off
+        menu.addItem(autoItem)
+    }
+
     private func makeToggleItem(_ title: String, checked: Bool, action: Selector) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
@@ -369,6 +446,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func handleToggleWorkers() {
         monitor.updatePreferences { $0.showWorkers.toggle() }
+    }
+
+    @objc private func handleInstallUpdate() {
+        updater.install()
+    }
+
+    @objc private func handleToggleAutoUpdate() {
+        updater.autoCheckEnabled.toggle()
+    }
+
+    @objc private func handleCheckForUpdates() {
+        Task {
+            let release = await updater.check()
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            if let release {
+                alert.messageText = "AI Status Bar \(release.version) is available"
+                alert.informativeText = "You have \(updater.currentVersion?.description ?? "an unknown version")."
+                alert.addButton(withTitle: "Install")
+                alert.addButton(withTitle: "Later")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    updater.install()
+                }
+            } else {
+                alert.messageText = updater.lastError ?? "AI Status Bar is up to date"
+                if updater.lastError == nil {
+                    alert.informativeText = "Version \(updater.currentVersion?.description ?? "unknown") is the latest."
+                }
+                alert.runModal()
+            }
+        }
     }
 
     @objc private func handleToggleLaunchAtLogin() {
