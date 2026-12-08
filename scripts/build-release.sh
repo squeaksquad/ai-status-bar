@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.1.2}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
 : "${CODESIGN_IDENTITY:?Set CODESIGN_IDENTITY (e.g. 'Developer ID Application: Your Name (TEAMID)')}"
