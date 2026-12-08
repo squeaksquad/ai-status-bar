@@ -29,7 +29,7 @@ Works across any editor or harness (T3 Code, OpenCode, Claude Code, `agy`, termi
 
 ## Install & Run
 
-Download **`AIStatusBar-0.1.6.dmg`** from [GitHub Releases](https://github.com/squeaksquad/ai-status-bar/releases/latest), open it, and drag `AIStatusBar.app` to `/Applications`. Releases are Universal binaries (`arm64` + `x86_64`), Developer ID signed, and notarized by Apple.
+Download **`AIStatusBar-0.1.7.dmg`** from [GitHub Releases](https://github.com/squeaksquad/ai-status-bar/releases/latest), open it, and drag `AIStatusBar.app` to `/Applications`. Releases are Universal binaries (`arm64` + `x86_64`), Developer ID signed, and notarized by Apple.
 
 ### Build from source
 
@@ -53,7 +53,7 @@ To run tests or inspect live probe output as JSON from the command line:
 ```sh
 CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 NOTARY_PROFILE="your-notarytool-profile" \
-VERSION="0.1.6" \
+VERSION="0.1.7" \
 ./scripts/build-release.sh
 ```
 
@@ -61,7 +61,7 @@ VERSION="0.1.6" \
 
 With no config file, AI Status Bar runs no backend network probes (only the daily GitHub update check, which can be disabled) and only monitors installed CLI quotas (plus `~/.local/state/ai-status-bar/worker-runs.jsonl` if present).
 
-To monitor local or remote OpenAI-compatible inference servers (Ollama, LM Studio, oMLX, vLLM, etc.), copy [`config.example.json`](config.example.json) to `~/.config/ai-status-bar/config.json`:
+To monitor local or remote OpenAI-compatible inference servers (Ollama, LM Studio, oMLX, vLLM, etc.), open **Settings…** (⌘,) from the dropdown: the **Backends** tab adds, removes, reorders and tests endpoints, and the **Labels** tab names worker localities. Saving writes `config.json` and refreshes immediately. You can also edit the file by hand. Copy [`config.example.json`](config.example.json) to `~/.config/ai-status-bar/config.json`:
 
 ```json
 {
@@ -88,6 +88,10 @@ To monitor local or remote OpenAI-compatible inference servers (Ollama, LM Studi
     "local": "local",
     "pc": "PC",
     "cloud": "cloud"
+  },
+  "compactLocalityLabels": {
+    "local": "Mac",
+    "pc": "PC"
   }
 }
 ```
@@ -95,6 +99,10 @@ To monitor local or remote OpenAI-compatible inference servers (Ollama, LM Studi
 Backend entry options:
 - Direct HTTP check: set `"url"` (e.g. `http://127.0.0.1:11434/v1/models`) and optionally `"apiKey"` (supports `{env:VAR_NAME}` references).
 - OpenCode config pointer: set `"opencodeProviderPath"` (dot-separated key path in `~/.config/opencode/opencode.json`, e.g. `provider.omlx.options` or `providers.myserver.settings`) to read `baseURL` and `apiKey` dynamically without duplicating secrets.
+
+Locality labels:
+- Worker-log `locality` values can be anything (`local`, `pc`, `cloud`, or your own, such as `pc2`). Each one is counted separately.
+- `localityLabels` names them in the dropdown, floating bar and full menu bar. `compactLocalityLabels` names them in the compact menu bar (defaults: `local` → `Mac`, `pc` → `PC`). With several localities, compact mode shows each count with the label's first letter (`2T·3L`).
 
 Environment overrides:
 - `AI_STATUS_BAR_CONFIG`: override the config file path.

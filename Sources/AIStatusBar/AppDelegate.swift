@@ -6,6 +6,7 @@ import Foundation
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let monitor = StatusMonitor()
     private let updater = UpdateChecker()
+    private let settings = SettingsWindowController()
     private var statusItem: NSStatusItem?
     private var floatingPanel: FloatingBarPanel?
     private let menu = NSMenu()
@@ -38,6 +39,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.autoenablesItems = false
         item.menu = menu
         self.statusItem = item
+        installEditMenu()
+        settings.onSaved = { [weak self] in
+            self?.monitor.refreshAll()
+        }
 
         monitor.onUpdate = { [weak self] in
             self?.render()
@@ -73,7 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var title = Formatting.formatMenuBarTitle(
             monitor.snapshot,
             prefs: monitor.preferences,
-            localityLabels: monitor.config.localityLabels
+            localityLabels: monitor.config.localityLabels,
+            compactLocalityLabels: monitor.config.compactLocalityLabels
         )
         if updater.available != nil {
             title += " ↑"
@@ -156,7 +162,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshItem.target = self
         menu.addItem(refreshItem)
 
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
         addUpdateItems()
+
+        let sourceItem = NSMenuItem(title: "View Source on GitHub", action: #selector(handleOpenSource), keyEquivalent: "")
+        sourceItem.target = self
+        menu.addItem(sourceItem)
 
         let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(handleToggleLaunchAtLogin), keyEquivalent: "")
         loginItem.target = self
@@ -496,6 +510,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         rebuildMenu()
+    }
+
+    @objc private func handleOpenSource() {
+        NSWorkspace.shared.open(Updates.repositoryURL)
+    }
+
+    @objc private func handleOpenSettings() {
+        settings.show()
+    }
+
+    /// Accessory apps have no visible main menu, but text fields still need its Edit key equivalents (⌘C/⌘V/⌘Z).
+    private func installEditMenu() {
+        let mainMenu = NSMenu()
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        editItem.submenu = edit
+        mainMenu.addItem(editItem)
+        NSApp.mainMenu = mainMenu
     }
 
     @objc private func handleQuit() {

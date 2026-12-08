@@ -47,6 +47,7 @@ public struct ReleaseInfo: Sendable, Equatable {
 
 public enum Updates {
     public static let repository = "squeaksquad/ai-status-bar"
+    public static let repositoryURL = URL(string: "https://github.com/\(repository)")!
 
     public static var latestReleaseAPI: URL {
         URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!

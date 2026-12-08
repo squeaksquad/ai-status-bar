@@ -142,24 +142,16 @@ public enum WorkerLog {
             return lhs.runId > rhs.runId
         }
 
-        var localCount = 0
-        var pcCount = 0
-        var cloudCount = 0
-        var unknownCount = 0
+        var byLocality: [String: Int] = [:]
         for rec in sorted {
-            switch rec.locality {
-            case "local": localCount += 1
-            case "pc": pcCount += 1
-            case "cloud": cloudCount += 1
-            default: unknownCount += 1
-            }
+            byLocality[rec.locality.trimmingCharacters(in: .whitespacesAndNewlines), default: 0] += 1
         }
 
         return WorkerRunSummary(
             running: sorted.filter(\.isRunning),
             last: sorted.first,
             recent: Array(sorted.prefix(8)),
-            counts: LocalityCounts(local: localCount, pc: pcCount, cloud: cloudCount, unknown: unknownCount)
+            counts: LocalityCounts(byLocality: byLocality)
         )
     }
 }

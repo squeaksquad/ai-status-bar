@@ -95,7 +95,20 @@ public enum Formatting {
         case "pc": return "PC"
         case "local": return "local"
         case "cloud": return "cloud"
+        case "": return "other"
         default: return locality
+        }
+    }
+
+    /// Label for the compact menu bar; built-in defaults are `Mac` for local and `PC` for pc.
+    public static func formatCompactLocalityLabel(_ locality: String, labels: [String: String]? = nil) -> String {
+        if let custom = labels?[locality], !custom.isEmpty {
+            return custom
+        }
+        switch locality {
+        case "local": return "Mac"
+        case "": return "W"
+        default: return formatLocalityLabel(locality)
         }
     }
 
@@ -131,11 +144,9 @@ public enum Formatting {
 
     private static func workerCountsBreakdown(_ counts: LocalityCounts, localityLabels: [String: String]? = nil) -> String {
         guard counts.total > 0 else { return "" }
-        var parts: [String] = []
-        if counts.local > 0 { parts.append("\(counts.local) \(formatLocalityLabel("local", labels: localityLabels))") }
-        if counts.pc > 0 { parts.append("\(counts.pc) \(formatLocalityLabel("pc", labels: localityLabels))") }
-        if counts.cloud > 0 { parts.append("\(counts.cloud) \(formatLocalityLabel("cloud", labels: localityLabels))") }
-        if counts.unknown > 0 { parts.append("\(counts.unknown) other") }
+        let parts = counts.orderedLocalities.map {
+            "\(counts.byLocality[$0] ?? 0) \(formatLocalityLabel($0, labels: localityLabels))"
+        }
         let breakdown = parts.isEmpty ? "" : " (\(parts.joined(separator: ", ")))"
         return " · \(counts.total)\(breakdown)"
     }
@@ -223,7 +234,7 @@ public enum Formatting {
                 tone = .danger
             } else if last.locality == "cloud" {
                 tone = .warning
-            } else if last.locality == "local" || last.locality == "pc" {
+            } else if !last.locality.isEmpty {
                 tone = .success
             } else {
                 tone = .normal
@@ -236,7 +247,8 @@ public enum Formatting {
     public static func formatMenuBarTitle(
         _ snapshot: AppSnapshot,
         prefs: DisplayPreferences,
-        localityLabels: [String: String]? = nil
+        localityLabels: [String: String]? = nil,
+        compactLocalityLabels: [String: String]? = nil
     ) -> String {
         var parts: [String] = []
         if prefs.compactMenuBar {
@@ -252,21 +264,22 @@ public enum Formatting {
             if prefs.showWorkers && shouldShowWorkers(snapshot) {
                 let active = activeLocalSession(snapshot)
                 if let first = snapshot.workers.running.first {
-                    let place = first.locality == "pc" ? "PC" : (first.locality == "local" ? "Mac" : first.locality)
+                    let place = formatCompactLocalityLabel(first.locality, labels: compactLocalityLabels)
                     let extra = snapshot.workers.running.count > 1 ? "+\(snapshot.workers.running.count - 1)" : ""
                     parts.append("⇢ \(place)\(extra)")
                 } else if let active {
                     parts.append(active.compact)
                 } else if snapshot.workers.counts.total > 0 {
                     let c = snapshot.workers.counts
-                    if c.local > 0 && c.pc > 0 {
-                        parts.append("\(c.pc)P·\(c.local)L")
-                    } else if c.pc > 0 {
-                        parts.append("PC \(c.pc)")
-                    } else if c.local > 0 {
-                        parts.append("Mac \(c.local)")
+                    let localities = c.orderedLocalities
+                    if localities.count == 1, let only = localities.first {
+                        parts.append("\(formatCompactLocalityLabel(only, labels: compactLocalityLabels)) \(c.total)")
                     } else {
-                        parts.append("W \(c.total)")
+                        // `9P·9M`: count plus the label's first letter per locality.
+                        parts.append(localities.map { loc in
+                            let initial = formatCompactLocalityLabel(loc, labels: compactLocalityLabels).prefix(1).uppercased()
+                            return "\(c.byLocality[loc] ?? 0)\(initial)"
+                        }.joined(separator: "·"))
                     }
                 }
             }

@@ -1,18 +1,18 @@
 import Foundation
 
 public struct BackendConfig: Sendable, Equatable, Codable {
-    public let id: String
-    public let name: String
-    public let shortName: String
-    public let url: String?
-    public let apiKey: String?
-    public let opencodeConfig: String?
-    public let opencodeProviderPath: String?
+    public var id: String
+    public var name: String
+    public var shortName: String
+    public var url: String?
+    public var apiKey: String?
+    public var opencodeConfig: String?
+    public var opencodeProviderPath: String?
     /// OpenCode provider id whose sessions count as this backend's activity.
     /// Defaults to the segment after `providers.` in `opencodeProviderPath`.
-    public let opencodeProviderID: String?
-    public let timeoutSeconds: Double?
-    public let retries: Int?
+    public var opencodeProviderID: String?
+    public var timeoutSeconds: Double?
+    public var retries: Int?
 
     public init(
         id: String,
@@ -40,18 +40,23 @@ public struct BackendConfig: Sendable, Equatable, Codable {
 }
 
 public struct AppConfig: Sendable, Equatable, Codable {
-    public let backends: [BackendConfig]
-    public let workerLogPath: String?
-    public let localityLabels: [String: String]?
+    public var backends: [BackendConfig]
+    public var workerLogPath: String?
+    /// Worker-log locality → label in the dropdown, floating bar and full menu bar.
+    public var localityLabels: [String: String]?
+    /// Worker-log locality → label in the compact menu bar (defaults: local → Mac, pc → PC).
+    public var compactLocalityLabels: [String: String]?
 
     public init(
         backends: [BackendConfig] = [],
         workerLogPath: String? = nil,
-        localityLabels: [String: String]? = nil
+        localityLabels: [String: String]? = nil,
+        compactLocalityLabels: [String: String]? = nil
     ) {
         self.backends = backends
         self.workerLogPath = workerLogPath
         self.localityLabels = localityLabels
+        self.compactLocalityLabels = compactLocalityLabels
     }
 
     public init(from decoder: Decoder) throws {
@@ -59,6 +64,7 @@ public struct AppConfig: Sendable, Equatable, Codable {
         self.backends = try container.decodeIfPresent([BackendConfig].self, forKey: .backends) ?? []
         self.workerLogPath = try container.decodeIfPresent(String.self, forKey: .workerLogPath)
         self.localityLabels = try container.decodeIfPresent([String: String].self, forKey: .localityLabels)
+        self.compactLocalityLabels = try container.decodeIfPresent([String: String].self, forKey: .compactLocalityLabels)
     }
 
     public static var defaultConfigURL: URL {
@@ -82,25 +88,43 @@ public struct AppConfig: Sendable, Equatable, Codable {
         return (home as NSString).appendingPathComponent(String(suffix))
     }
 
+    /// The config file in use: `AI_STATUS_BAR_CONFIG` if set, else `~/.config/ai-status-bar/config.json`.
+    public static func resolvedConfigURL(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL {
+        if let envPath = environment["AI_STATUS_BAR_CONFIG"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !envPath.isEmpty {
+            return URL(fileURLWithPath: expandTilde(envPath))
+        }
+        return defaultConfigURL
+    }
+
     public static func load(
         configURL: URL? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> AppConfig {
-        let targetURL: URL
-        if let configURL {
-            targetURL = configURL
-        } else if let envPath = environment["AI_STATUS_BAR_CONFIG"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !envPath.isEmpty {
-            targetURL = URL(fileURLWithPath: expandTilde(envPath))
-        } else {
-            targetURL = defaultConfigURL
-        }
+        let targetURL = configURL ?? resolvedConfigURL(environment: environment)
 
         guard let data = try? Data(contentsOf: targetURL),
               let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) else {
             return AppConfig()
         }
         return decoded
+    }
+
+    /// Writes the config as pretty-printed JSON, creating the parent directory if needed.
+    public func save(
+        to configURL: URL? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) throws {
+        let targetURL = (configURL ?? Self.resolvedConfigURL(environment: environment)).resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(
+            at: targetURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(self).write(to: targetURL, options: .atomic)
     }
 
     public func resolvedWorkerLogURL(

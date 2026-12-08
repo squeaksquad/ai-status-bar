@@ -179,18 +179,29 @@ public struct WorkerRunRecord: Sendable, Equatable, Codable {
 }
 
 public struct LocalityCounts: Sendable, Equatable, Codable {
-    public let local: Int
-    public let pc: Int
-    public let cloud: Int
-    public let unknown: Int
+    public static let builtInOrder = ["local", "pc", "cloud"]
+
+    /// Run count per worker-log `locality` value, including custom ones.
+    public let byLocality: [String: Int]
     public let total: Int
 
+    public var local: Int { byLocality["local"] ?? 0 }
+    public var pc: Int { byLocality["pc"] ?? 0 }
+    public var cloud: Int { byLocality["cloud"] ?? 0 }
+
+    public init(byLocality: [String: Int]) {
+        self.byLocality = byLocality.filter { $0.value > 0 }
+        self.total = self.byLocality.values.reduce(0, +)
+    }
+
     public init(local: Int = 0, pc: Int = 0, cloud: Int = 0, unknown: Int = 0) {
-        self.local = local
-        self.pc = pc
-        self.cloud = cloud
-        self.unknown = unknown
-        self.total = local + pc + cloud + unknown
+        self.init(byLocality: ["local": local, "pc": pc, "cloud": cloud, "": unknown])
+    }
+
+    /// Localities with runs: built-ins first, then custom ones alphabetically, then unlabeled.
+    public var orderedLocalities: [String] {
+        let custom = byLocality.keys.filter { !Self.builtInOrder.contains($0) && !$0.isEmpty }.sorted()
+        return (Self.builtInOrder + custom + [""]).filter { byLocality[$0] != nil }
     }
 }
 

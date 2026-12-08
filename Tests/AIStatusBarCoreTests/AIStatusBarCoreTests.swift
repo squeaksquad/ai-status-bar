@@ -300,7 +300,7 @@ struct AIStatusBarCoreTests {
         )
 
         var prefs = DisplayPreferences()
-        #expect(Formatting.formatMenuBarTitle(snap, prefs: prefs) == "C 97·77·63  X 95·81  G 79·94  9P·9L")
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: prefs) == "C 97·77·63  X 95·81  G 79·94  9M·9P")
 
         prefs.compactMenuBar = false
         #expect(
@@ -327,6 +327,57 @@ struct AIStatusBarCoreTests {
         minimal.antigravity = ProviderQuota(status: .missing)
         #expect(Formatting.formatMenuBarTitle(minimal, prefs: DisplayPreferences()) == "C 97·77·63")
         #expect(Formatting.formatFloatingBarSegments(minimal).map(\.text) == ["Claude 5h 97% W 77% F 63%"])
+    }
+
+    @Test("Custom localities and compact labels drive worker counts and the menu bar")
+    func customLocalityLabels() {
+        let now = Date()
+        var snap = AppSnapshot()
+        snap.claude = ProviderQuota(status: .missing)
+        snap.codex = ProviderQuota(status: .missing)
+        snap.antigravity = ProviderQuota(status: .missing)
+        snap.workers = WorkerRunSummary(
+            last: WorkerRunRecord(runId: "r1", pid: 1, agent: "worker-a", backend: "box2", locality: "pc2", mode: "tools", startedAt: now, isRunning: false),
+            counts: LocalityCounts(byLocality: ["pc": 2, "pc2": 3, "local": 0])
+        )
+        #expect(snap.workers.counts.total == 5)
+        #expect(snap.workers.counts.orderedLocalities == ["pc", "pc2"])
+
+        let full = ["pc": "Tower", "pc2": "Laptop"]
+        let compact = ["pc": "Tower", "pc2": "Lap"]
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: DisplayPreferences(), compactLocalityLabels: compact) == "2T·3L")
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: DisplayPreferences()) == "2P·3P")
+
+        var prefs = DisplayPreferences()
+        prefs.compactMenuBar = false
+        let line = Formatting.formatWorkerStatusLine(snap.workers, localityLabels: full)
+        #expect(line.text == "Last ⇢ worker-a · Laptop · 5 (2 Tower, 3 Laptop)")
+        #expect(line.tone == .success)
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: prefs, localityLabels: full) == line.text)
+
+        snap.workers = WorkerRunSummary(counts: LocalityCounts(local: 4))
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: DisplayPreferences()) == "Mac 4")
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: DisplayPreferences(), compactLocalityLabels: ["local": "Studio"]) == "Studio 4")
+    }
+
+    @Test("AppConfig saves and reloads backends and labels")
+    func appConfigSaveRoundTrip() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ai-status-bar-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("nested/config.json")
+        let config = AppConfig(
+            backends: [BackendConfig(id: "box", name: "Box", shortName: "Box", url: "http://10.0.0.5:8080/v1/models", apiKey: "{env:BOX_KEY}")],
+            workerLogPath: "~/log.jsonl",
+            localityLabels: ["pc": "Box"],
+            compactLocalityLabels: ["pc": "B"]
+        )
+        try config.save(to: url)
+        #expect(AppConfig.load(configURL: url, environment: [:]) == config)
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(text.contains("http://10.0.0.5:8080/v1/models"))
+        #expect(!text.contains("opencodeProviderPath"))
+        #expect(AppConfig.resolvedConfigURL(environment: ["AI_STATUS_BAR_CONFIG": url.path]) == url)
     }
 
     // MARK: - OpenCode local sessions
