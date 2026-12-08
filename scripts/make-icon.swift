@@ -63,12 +63,12 @@ func render(_ px: Int) -> Data {
 
     // The star: wide soft halo, diffraction spikes, bright core.
     let c = CGPoint(x: 512 * u, y: 512 * u)
-    glow(c, 330 * u, [(0, 0.85, 0.30), (0.25, 0.7, 0.10), (1, 0.5, 0)])
+    glow(c, 360 * u, [(0, 0.95, 0.48), (0.25, 0.8, 0.18), (1, 0.6, 0)])
     spike(c, angle: 0, length: 340 * u, width: max(9 * u, 1.2), alpha: 0.95)
     spike(c, angle: .pi / 2, length: 340 * u, width: max(9 * u, 1.2), alpha: 0.95)
     spike(c, angle: .pi / 4, length: 150 * u, width: max(5 * u, 0.8), alpha: 0.45)
     spike(c, angle: -.pi / 4, length: 150 * u, width: max(5 * u, 0.8), alpha: 0.45)
-    glow(c, 120 * u, [(0, 1, 1), (0.18, 1, 0.95), (0.4, 0.9, 0.35), (1, 0.8, 0)])
+    glow(c, 150 * u, [(0, 1, 1), (0.2, 1, 0.97), (0.45, 0.95, 0.5), (1, 0.85, 0)])
     ctx.restoreGState()
 
     NSGraphicsContext.restoreGraphicsState()
