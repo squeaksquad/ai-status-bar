@@ -1,4 +1,4 @@
-// Renders Resources/AppIcon.icns: a greyscale star on a black rounded-square tile.
+// Renders Resources/AppIcon.icns: a distant greyscale star (glow + diffraction spikes) on a black tile.
 // Usage: swift scripts/make-icon.swift  (run from the repo root)
 import AppKit
 
@@ -26,31 +26,49 @@ func render(_ px: Int) -> Data {
                         locations: [0, 1])!
     ctx.drawLinearGradient(bg, start: CGPoint(x: 0, y: tile.maxY), end: CGPoint(x: 0, y: tile.minY), options: [])
 
-    // Five-point star, slightly rounded joins.
-    let c = CGPoint(x: 512 * u, y: 500 * u), outer = 300 * u, inner = outer * 0.42
-    let star = CGMutablePath()
-    for i in 0..<10 {
-        let r = i % 2 == 0 ? outer : inner
-        let a = CGFloat.pi / 2 + CGFloat(i) * .pi / 5
-        let p = CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a))
-        i == 0 ? star.move(to: p) : star.addLine(to: p)
+    let gray = CGColorSpaceCreateDeviceGray()
+    func glow(_ p: CGPoint, _ radius: CGFloat, _ stops: [(CGFloat, CGFloat, CGFloat)]) {
+        // stops: (location, white, alpha)
+        let g = CGGradient(colorsSpace: gray,
+                           colors: stops.map { NSColor(white: $0.1, alpha: $0.2).cgColor } as CFArray,
+                           locations: stops.map(\.0))!
+        ctx.drawRadialGradient(g, startCenter: p, startRadius: 0, endCenter: p, endRadius: radius, options: [])
     }
-    star.closeSubpath()
-    let shape = star.union(star.copy(strokingWithWidth: 28 * u, lineCap: .round, lineJoin: .round, miterLimit: 1))
+    // Thin spike that tapers to nothing at both ends, fading with distance.
+    func spike(_ p: CGPoint, angle: CGFloat, length: CGFloat, width: CGFloat, alpha: CGFloat) {
+        ctx.saveGState()
+        ctx.translateBy(x: p.x, y: p.y)
+        ctx.rotate(by: angle)
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: -length, y: 0))
+        path.addQuadCurve(to: CGPoint(x: length, y: 0), control: CGPoint(x: 0, y: width))
+        path.addQuadCurve(to: CGPoint(x: -length, y: 0), control: CGPoint(x: 0, y: -width))
+        ctx.addPath(path); ctx.clip()
+        let g = CGGradient(colorsSpace: gray,
+                           colors: [NSColor(white: 1, alpha: alpha).cgColor, NSColor(white: 1, alpha: 0).cgColor] as CFArray,
+                           locations: [0, 1])!
+        ctx.drawRadialGradient(g, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: length, options: [])
+        ctx.restoreGState()
+    }
 
-    // Faint glow, then the grey gradient fill.
-    ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: 60 * u, color: NSColor(white: 1, alpha: 0.18).cgColor)
-    ctx.addPath(shape); ctx.setFillColor(NSColor(white: 0.75, alpha: 1).cgColor); ctx.fillPath()
-    ctx.restoreGState()
+    // Faint background field, fixed positions so the icon is deterministic.
+    let field: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+        (230, 760, 3.0, 0.55), (300, 300, 2.2, 0.40), (760, 820, 2.6, 0.45), (820, 360, 3.2, 0.50),
+        (180, 520, 1.8, 0.30), (640, 210, 2.0, 0.35), (420, 850, 1.6, 0.30), (870, 600, 1.8, 0.30),
+        (360, 640, 1.4, 0.25), (690, 690, 1.5, 0.25), (560, 330, 1.3, 0.20), (250, 180, 1.6, 0.25),
+    ]
+    for (x, y, r, a) in field where u * r * 2 >= 1 || px >= 256 {
+        glow(CGPoint(x: x * u, y: y * u), r * 2.5 * u, [(0, 1, a), (0.35, 0.9, a * 0.5), (1, 0.8, 0)])
+    }
 
-    ctx.saveGState()
-    ctx.addPath(shape); ctx.clip()
-    let fill = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(),
-                          colors: [NSColor(white: 0.96, alpha: 1).cgColor, NSColor(white: 0.55, alpha: 1).cgColor] as CFArray,
-                          locations: [0, 1])!
-    ctx.drawLinearGradient(fill, start: CGPoint(x: 0, y: c.y + outer), end: CGPoint(x: 0, y: c.y - outer), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-    ctx.restoreGState()
+    // The star: wide soft halo, diffraction spikes, bright core.
+    let c = CGPoint(x: 512 * u, y: 512 * u)
+    glow(c, 330 * u, [(0, 0.85, 0.30), (0.25, 0.7, 0.10), (1, 0.5, 0)])
+    spike(c, angle: 0, length: 340 * u, width: max(9 * u, 1.2), alpha: 0.95)
+    spike(c, angle: .pi / 2, length: 340 * u, width: max(9 * u, 1.2), alpha: 0.95)
+    spike(c, angle: .pi / 4, length: 150 * u, width: max(5 * u, 0.8), alpha: 0.45)
+    spike(c, angle: -.pi / 4, length: 150 * u, width: max(5 * u, 0.8), alpha: 0.45)
+    glow(c, 120 * u, [(0, 1, 1), (0.18, 1, 0.95), (0.4, 0.9, 0.35), (1, 0.8, 0)])
     ctx.restoreGState()
 
     NSGraphicsContext.restoreGraphicsState()
