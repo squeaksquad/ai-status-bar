@@ -1,12 +1,37 @@
 import Foundation
 
-public struct BarSegment: Sendable, Equatable {
+/// A run of bar text with its own tone, so each usage number can be colored by what is left.
+public struct BarSpan: Sendable, Equatable {
     public let text: String
     public let tone: StatusTone
 
-    public init(text: String, tone: StatusTone) {
+    public init(_ text: String, tone: StatusTone = .normal) {
         self.text = text
         self.tone = tone
+    }
+}
+
+public struct BarSegment: Sendable, Equatable {
+    public let text: String
+    public let tone: StatusTone
+    /// Provider id ("claude", "codex", "antigravity") when the segment is a quota readout.
+    public let provider: String?
+    /// The readout without its provider name prefix, split into toned spans.
+    public let spans: [BarSpan]
+
+    /// The readout without its provider name prefix, for UIs that show a logo instead.
+    public var detail: String { spans.map(\.text).joined() }
+
+    public init(text: String, tone: StatusTone, provider: String? = nil, spans: [BarSpan]? = nil) {
+        self.text = text
+        self.tone = tone
+        self.provider = provider
+        self.spans = spans ?? [BarSpan(text)]
+    }
+
+    static func quota(name: String, provider: String, spans: [BarSpan], tone: StatusTone = .normal) -> BarSegment {
+        let detail = spans.map(\.text).joined()
+        return BarSegment(text: "\(name) \(detail)", tone: tone, provider: provider, spans: spans)
     }
 }
 
@@ -112,33 +137,41 @@ public enum Formatting {
         }
     }
 
-    private static func compactQuotaString(prefix: String, provider: String, quota: ProviderQuota) -> String? {
+    private static func compactQuotaDetail(provider: String, quota: ProviderQuota) -> [BarSpan]? {
         guard quota.status != .missing else { return nil }
         let windows = primaryWindows(for: provider, quota: quota)
         switch quota.status {
         case .ok where !windows.isEmpty:
-            let nums = windows.map { String(Int($0.remainingPercent.rounded())) }.joined(separator: "·")
-            return "\(prefix) \(nums)"
+            var spans: [BarSpan] = []
+            for (i, w) in windows.enumerated() {
+                if i > 0 { spans.append(BarSpan("·")) }
+                spans.append(BarSpan(String(Int(w.remainingPercent.rounded())), tone: toneForRemaining(w.remainingPercent)))
+            }
+            return spans
         case .needsUpdate:
-            return "\(prefix) upd"
+            return [BarSpan("upd", tone: .warning)]
         default:
-            return "\(prefix) —"
+            return [BarSpan("—")]
         }
     }
 
-    private static func fullQuotaString(name: String, provider: String, quota: ProviderQuota) -> String? {
+    private static func fullQuotaDetail(provider: String, quota: ProviderQuota) -> [BarSpan]? {
         guard quota.status != .missing else { return nil }
         let windows = primaryWindows(for: provider, quota: quota)
         switch quota.status {
         case .ok where !windows.isEmpty:
-            let parts = windows.map { "\($0.shortLabel) \(Int($0.remainingPercent.rounded()))%" }.joined(separator: " ")
-            return "\(name) \(parts)"
+            var spans: [BarSpan] = []
+            for (i, w) in windows.enumerated() {
+                spans.append(BarSpan((i > 0 ? " " : "") + w.shortLabel + " "))
+                spans.append(BarSpan("\(Int(w.remainingPercent.rounded()))%", tone: toneForRemaining(w.remainingPercent)))
+            }
+            return spans
         case .noPlan:
-            return "\(name) no plan"
+            return [BarSpan("no plan")]
         case .needsUpdate:
-            return "\(name) update agy"
+            return [BarSpan("update agy", tone: .warning)]
         default:
-            return "\(name) —"
+            return [BarSpan("—")]
         }
     }
 
@@ -250,16 +283,36 @@ public enum Formatting {
         localityLabels: [String: String]? = nil,
         compactLocalityLabels: [String: String]? = nil
     ) -> String {
+        let segments = formatMenuBarSegments(
+            snapshot,
+            prefs: prefs,
+            localityLabels: localityLabels,
+            compactLocalityLabels: compactLocalityLabels
+        )
+        return segments.map(\.text).joined(separator: menuBarSeparator(prefs))
+    }
+
+    public static func menuBarSeparator(_ prefs: DisplayPreferences) -> String {
+        prefs.compactMenuBar ? "  " : " | "
+    }
+
+    public static func formatMenuBarSegments(
+        _ snapshot: AppSnapshot,
+        prefs: DisplayPreferences,
+        localityLabels: [String: String]? = nil,
+        compactLocalityLabels: [String: String]? = nil
+    ) -> [BarSegment] {
+        var segs: [BarSegment] = []
         var parts: [String] = []
         if prefs.compactMenuBar {
-            if prefs.showClaude, let s = compactQuotaString(prefix: "C", provider: "claude", quota: snapshot.claude) {
-                parts.append(s)
+            if prefs.showClaude, let d = compactQuotaDetail(provider: "claude", quota: snapshot.claude) {
+                segs.append(.quota(name: "C", provider: "claude", spans: d))
             }
-            if prefs.showCodex, let s = compactQuotaString(prefix: "X", provider: "codex", quota: snapshot.codex) {
-                parts.append(s)
+            if prefs.showCodex, let d = compactQuotaDetail(provider: "codex", quota: snapshot.codex) {
+                segs.append(.quota(name: "X", provider: "codex", spans: d))
             }
-            if prefs.showAntigravity, let s = compactQuotaString(prefix: "G", provider: "antigravity", quota: snapshot.antigravity) {
-                parts.append(s)
+            if prefs.showAntigravity, let d = compactQuotaDetail(provider: "antigravity", quota: snapshot.antigravity) {
+                segs.append(.quota(name: "G", provider: "antigravity", spans: d))
             }
             if prefs.showWorkers && shouldShowWorkers(snapshot) {
                 let active = activeLocalSession(snapshot)
@@ -283,17 +336,18 @@ public enum Formatting {
                     }
                 }
             }
-            return parts.isEmpty ? "AI" : parts.joined(separator: "  ")
+            segs += parts.map { BarSegment(text: $0, tone: .normal) }
+            return segs.isEmpty ? [BarSegment(text: "AI", tone: .normal)] : segs
         }
 
-        if prefs.showClaude, let s = fullQuotaString(name: "Claude", provider: "claude", quota: snapshot.claude) {
-            parts.append(s)
+        if prefs.showClaude, let d = fullQuotaDetail(provider: "claude", quota: snapshot.claude) {
+            segs.append(.quota(name: "Claude", provider: "claude", spans: d))
         }
-        if prefs.showCodex, let s = fullQuotaString(name: "Codex", provider: "codex", quota: snapshot.codex) {
-            parts.append(s)
+        if prefs.showCodex, let d = fullQuotaDetail(provider: "codex", quota: snapshot.codex) {
+            segs.append(.quota(name: "Codex", provider: "codex", spans: d))
         }
-        if prefs.showAntigravity, let s = fullQuotaString(name: "AG", provider: "antigravity", quota: snapshot.antigravity) {
-            parts.append(s)
+        if prefs.showAntigravity, let d = fullQuotaDetail(provider: "antigravity", quota: snapshot.antigravity) {
+            segs.append(.quota(name: "AG", provider: "antigravity", spans: d))
         }
         if prefs.showWorkers && shouldShowWorkers(snapshot) {
             let workers = snapshot.workers
@@ -307,7 +361,8 @@ public enum Formatting {
                 parts.append(formatWorkerStatusLine(workers, localityLabels: localityLabels).text)
             }
         }
-        return parts.isEmpty ? "AI Status" : parts.joined(separator: " | ")
+        segs += parts.map { BarSegment(text: $0, tone: .normal) }
+        return segs.isEmpty ? [BarSegment(text: "AI Status", tone: .normal)] : segs
     }
 
     public static func formatFloatingBarSegments(
@@ -315,14 +370,14 @@ public enum Formatting {
         localityLabels: [String: String]? = nil
     ) -> [BarSegment] {
         func providerSegment(name: String, provider: String, quota: ProviderQuota) -> BarSegment? {
-            guard let text = fullQuotaString(name: name, provider: provider, quota: quota) else {
+            guard let spans = fullQuotaDetail(provider: provider, quota: quota) else {
                 return nil
             }
             let windows = primaryWindows(for: provider, quota: quota)
             let tone = quota.status == .ok && !windows.isEmpty
                 ? worstTone(windows.map { toneForRemaining($0.remainingPercent) })
                 : (quota.status == .needsUpdate ? .warning : .normal)
-            return BarSegment(text: text, tone: tone)
+            return .quota(name: name, provider: provider, spans: spans, tone: tone)
         }
 
         var segments: [BarSegment] = []

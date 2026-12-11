@@ -117,26 +117,18 @@ final class FloatingBarPanel: NSPanel {
 
     func update(snapshot: AppSnapshot, localityLabels: [String: String]?, isRefreshing: Bool) {
         let segments = Formatting.formatFloatingBarSegments(snapshot, localityLabels: localityLabels)
-        let attributed = NSMutableAttributedString()
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
         let separatorColor = NSColor(srgbRed: 0.420, green: 0.447, blue: 0.502, alpha: 1)
-
-        for (index, segment) in segments.enumerated() {
-            if index > 0 {
-                attributed.append(
-                    NSAttributedString(
-                        string: "  |  ",
-                        attributes: [.font: font, .foregroundColor: separatorColor]
-                    )
-                )
-            }
-            attributed.append(
-                NSAttributedString(
-                    string: segment.text,
-                    attributes: [.font: font, .foregroundColor: color(for: segment.tone)]
-                )
-            )
-        }
+        let attributed = ProviderIcons.attributedBar(
+            segments,
+            separator: "  |  ",
+            font: font,
+            separatorColor: separatorColor,
+            monoColor: color(for: .normal),
+            // Provider readouts color each number on its own; other segments keep their overall tone.
+            color: { [unowned self] in color(for: $0.provider == nil ? $0.tone : .normal) },
+            spanColor: { [unowned self] in color(for: $0) }
+        )
 
         textLabel.attributedStringValue = attributed
         refreshButton.contentTintColor = isRefreshing

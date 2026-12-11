@@ -317,6 +317,25 @@ struct AIStatusBarCoreTests {
             "● PC",
             "● Mac",
         ])
+        #expect(segments.map(\.provider) == ["claude", "codex", "antigravity", nil, nil, nil])
+        #expect(segments[0].detail == "5h 97% W 77% F 63%")
+        #expect(segments[3].detail == segments[3].text)
+        let compactSegs = Formatting.formatMenuBarSegments(snap, prefs: DisplayPreferences())
+        #expect(compactSegs.map(\.detail) == ["97·77·63", "95·81", "79·94", "9M·9P"])
+        #expect(compactSegs.map(\.provider) == ["claude", "codex", "antigravity", nil])
+        let lowSnap: AppSnapshot = {
+            var s = AppSnapshot()
+            s.claude = ProviderQuota(status: .ok, windows: [
+                QuotaWindow(id: "five_hour", label: "5h", shortLabel: "5h", remainingPercent: 12),
+                QuotaWindow(id: "seven_day", label: "Weekly", shortLabel: "W", remainingPercent: 25),
+                QuotaWindow(id: "fable", label: "Fable", shortLabel: "F", remainingPercent: 80),
+            ])
+            return s
+        }()
+        let lowSeg = Formatting.formatFloatingBarSegments(lowSnap)[0]
+        #expect(lowSeg.detail == "5h 12% W 25% F 80%")
+        #expect(lowSeg.spans.filter { $0.text.hasSuffix("%") }.map(\.tone) == [.danger, .warning, .normal])
+        #expect(lowSeg.spans.filter { !$0.text.hasSuffix("%") }.allSatisfy { $0.tone == .normal })
         #expect(segments[4].tone == .success)
         #expect(segments[5].tone == .danger)
 

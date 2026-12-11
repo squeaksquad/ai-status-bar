@@ -75,23 +75,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func updateStatusItemTitle() {
         guard let button = statusItem?.button else { return }
-        var title = Formatting.formatMenuBarTitle(
+        let prefs = monitor.preferences
+        let segments = Formatting.formatMenuBarSegments(
             monitor.snapshot,
-            prefs: monitor.preferences,
+            prefs: prefs,
             localityLabels: monitor.config.localityLabels,
             compactLocalityLabels: monitor.config.compactLocalityLabels
         )
-        if updater.available != nil {
-            title += " ↑"
-        }
         let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        button.attributedTitle = NSAttributedString(
-            string: title,
-            attributes: [
-                .font: font,
-                .foregroundColor: NSColor.labelColor,
-            ]
+        let title = ProviderIcons.attributedBar(
+            segments,
+            separator: Formatting.menuBarSeparator(prefs),
+            font: font,
+            separatorColor: .labelColor,
+            monoColor: .labelColor,
+            color: { _ in .labelColor },
+            spanColor: { tone in
+                switch tone {
+                case .danger: return .systemRed
+                case .warning: return .systemOrange
+                default: return nil
+                }
+            }
         )
+        var plain = segments.map(\.text).joined(separator: Formatting.menuBarSeparator(prefs))
+        if updater.available != nil {
+            title.append(NSAttributedString(string: " ↑", attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+            plain += " ↑"
+        }
+        button.attributedTitle = title
+        button.setAccessibilityLabel(plain)
     }
 
     private func updateFloatingBar() {
