@@ -29,7 +29,7 @@ Works across any editor or harness (T3 Code, OpenCode, Claude Code, `agy`, termi
 
 ## Install & Run
 
-Download **`AIStatusBar-0.1.7.dmg`** from [GitHub Releases](https://github.com/squeaksquad/ai-status-bar/releases/latest), open it, and drag `AIStatusBar.app` to `/Applications`. Releases are Universal binaries (`arm64` + `x86_64`), Developer ID signed, and notarized by Apple.
+Download **`AIStatusBar-0.1.8.dmg`** from [GitHub Releases](https://github.com/squeaksquad/ai-status-bar/releases/latest), open it, and drag `AIStatusBar.app` to `/Applications`. Releases are Universal binaries (`arm64` + `x86_64`), Developer ID signed, and notarized by Apple.
 
 ### Build from source
 
@@ -53,7 +53,7 @@ To run tests or inspect live probe output as JSON from the command line:
 ```sh
 CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 NOTARY_PROFILE="your-notarytool-profile" \
-VERSION="0.1.7" \
+VERSION="0.1.8" \
 ./scripts/build-release.sh
 ```
 
