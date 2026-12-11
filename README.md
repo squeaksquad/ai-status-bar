@@ -39,7 +39,7 @@ cd ~/Developer/ai-status-bar
 ./build.sh --launch
 ```
 
-This builds a release binary, packages `~/Applications/AIStatusBar.app` (ad-hoc signed), and launches it in the menu bar.
+This builds a release binary, packages `/Applications/AIStatusBar.app` (ad-hoc signed), and launches it in the menu bar.
 
 To run tests or inspect live probe output as JSON from the command line:
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR=${0:A:h}
-OUT_APP=${HOME}/Applications/AIStatusBar.app
+OUT_APP=/Applications/AIStatusBar.app
 LAUNCH=0
 RUN_TESTS=0
 
