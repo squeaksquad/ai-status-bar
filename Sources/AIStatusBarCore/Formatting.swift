@@ -107,6 +107,21 @@ public enum Formatting {
         return " · resets in \(relative)\(moment)"
     }
 
+    /// " · 322 tok/s · 2m ago" from a server's own status, when its last request is recent enough to matter.
+    public static func formatServerActivity(_ server: ServerActivity?, now: Date = Date(), maxAge: TimeInterval = 3600) -> String? {
+        guard let server else { return nil }
+        if server.busy {
+            let speed = formatTokensPerSecond(server.outputTokensPerSecond).map { " · last \($0)" } ?? ""
+            return " · busy" + speed
+        }
+        guard let tps = formatTokensPerSecond(server.outputTokensPerSecond) else { return nil }
+        guard let at = server.lastRequestAt else { return " · last \(tps)" }
+        let age = now.timeIntervalSince(at)
+        guard age <= maxAge else { return nil }
+        let ago = age < 60 ? "just now" : (formatRelativeReset(now.addingTimeInterval(age), now: now).map { "\($0) ago" } ?? "")
+        return " · last \(tps) · \(ago)"
+    }
+
     public static func formatTokensPerSecond(_ tps: Double?) -> String? {
         guard let tps, tps > 0 else { return nil }
         return "\(Int(tps.rounded())) tok/s"
@@ -413,6 +428,9 @@ public enum Formatting {
                 let pct = first.contextPercent.map { " \(Int($0.rounded()))%" } ?? ""
                 let ctxTone = toneForContext(first.contextPercent)
                 segments.append(BarSegment(text: "● \(item.shortName) busy\(pct)", tone: ctxTone == .normal ? tone : ctxTone))
+            } else if item.online == true, item.server?.busy == true {
+                // Busy with requests from any machine, as the server itself reports.
+                segments.append(BarSegment(text: "● \(item.shortName) busy", tone: tone))
             } else {
                 segments.append(BarSegment(text: "● \(item.shortName)", tone: tone))
             }

@@ -427,6 +427,45 @@ struct AIStatusBarCoreTests {
         #expect(OpenCodeSessions.contextLimit(providerID: "strata", modelID: "other", openCodeConfig: cfg) == nil)
     }
 
+    @Test("Derives the status URL from a models URL")
+    func statusURLFromModelsURL() {
+        #expect(Probes.statusURL(forModelsURL: "https://pc.example:8444/v1/models") == "https://pc.example:8444/v1/status")
+        #expect(Probes.statusURL(forModelsURL: "http://127.0.0.1:8000/v1/models/") == "http://127.0.0.1:8000/v1/status")
+        #expect(Probes.statusURL(forModelsURL: "https://pc.example:8444/v1") == nil)
+    }
+
+    @Test("Parses Basalt status timings and activity")
+    func parsesServerActivity() throws {
+        let json = """
+        {"service": "basalt", "activity": {"requests": 3259, "in_flight": 0, "last_request_at": 1797445937},
+         "last_timings": {"predicted_n": 8314, "predicted_per_second": 322.5, "at": 1797445936}}
+        """
+        let server = try #require(Probes.parseServerActivity(Data(json.utf8)))
+        #expect(server.outputTokensPerSecond == 322.5)
+        #expect(server.lastRequestAt == Date(timeIntervalSince1970: 1797445936))
+        #expect(server.busy == false)
+        #expect(Probes.parseServerActivity(Data(#"{"object": "list", "data": []}"#.utf8)) == nil)
+        #expect(Probes.parseServerActivity(Data("not json".utf8)) == nil)
+    }
+
+    @Test("Formats server activity for the menu and floating strip")
+    func formatsServerActivity() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let recent = ServerActivity(outputTokensPerSecond: 322.5, lastRequestAt: now.addingTimeInterval(-150), inFlight: 0)
+        #expect(Formatting.formatServerActivity(recent, now: now) == " · last 323 tok/s · 2m ago")
+        let stale = ServerActivity(outputTokensPerSecond: 322.5, lastRequestAt: now.addingTimeInterval(-7200), inFlight: 0)
+        #expect(Formatting.formatServerActivity(stale, now: now) == nil)
+        let busy = ServerActivity(outputTokensPerSecond: 300, lastRequestAt: now, inFlight: 1)
+        #expect(Formatting.formatServerActivity(busy, now: now) == " · busy · last 300 tok/s")
+
+        var snap = AppSnapshot()
+        snap.claude = ProviderQuota(status: .missing)
+        snap.codex = ProviderQuota(status: .missing)
+        snap.antigravity = ProviderQuota(status: .missing)
+        snap.backends = BackendHealth(items: [BackendStatus(id: "basalt", name: "Basalt", shortName: "Basalt", online: true, server: busy)])
+        #expect(Formatting.formatFloatingBarSegments(snap).map(\.text).contains("● Basalt busy"))
+    }
+
     @Test("Shows a busy local session in the menu bar and floating pill")
     func formatsBusyLocalSession() {
         var snap = AppSnapshot()

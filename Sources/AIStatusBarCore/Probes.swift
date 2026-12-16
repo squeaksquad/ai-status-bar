@@ -611,6 +611,43 @@ public enum Probes {
         }
     }
 
+    /// `<base>/status` for a `<base>/models` URL, or nil when the URL doesn't end in `/models`.
+    public static func statusURL(forModelsURL modelsURL: String) -> String? {
+        let trimmed = modelsURL.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+        guard trimmed.hasSuffix("/models") else { return nil }
+        return String(trimmed.dropLast("/models".count)) + "/status"
+    }
+
+    /// Parses a Basalt-style status document. Returns nil unless it carries timings or activity.
+    public static func parseServerActivity(_ data: Data) -> ServerActivity? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let timings = root["last_timings"] as? [String: Any]
+        let activity = root["activity"] as? [String: Any]
+        guard timings != nil || activity != nil else { return nil }
+        let tps = (timings?["predicted_per_second"] as? NSNumber)?.doubleValue
+        let at = ((timings?["at"] ?? activity?["last_request_at"]) as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+        let inFlight = (activity?["in_flight"] as? NSNumber)?.intValue
+        return ServerActivity(outputTokensPerSecond: tps.flatMap { $0 > 0 ? $0 : nil }, lastRequestAt: at, inFlight: inFlight)
+    }
+
+    private static func fetchServerActivity(modelsURL: String, timeout: TimeInterval, bearerToken: String?) async -> ServerActivity? {
+        guard let statusURL = statusURL(forModelsURL: modelsURL), let url = URL(string: statusURL) else { return nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let bearerToken, !bearerToken.isEmpty {
+            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        }
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        return parseServerActivity(data)
+    }
+
     public static func probeBackends(
         configs: [BackendConfig],
         environment: [String: String] = ProcessInfo.processInfo.environment
@@ -641,7 +678,9 @@ public enum Probes {
                         }
                     }
 
-                    return (index, BackendStatus(id: cfg.id, name: cfg.name, shortName: cfg.shortName, online: ok, configured: true))
+                    // Servers without a status endpoint (404, other format) just report no activity.
+                    let server = ok ? await fetchServerActivity(modelsURL: modelsURL, timeout: timeout, bearerToken: resolved.bearerToken) : nil
+                    return (index, BackendStatus(id: cfg.id, name: cfg.name, shortName: cfg.shortName, online: ok, configured: true, server: server))
                 }
             }
 

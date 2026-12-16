@@ -338,7 +338,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else if backend.online == true {
                 let speed = snap.localSessions.first(where: { $0.backendId == backend.id && $0.outputTokensPerSecond != nil })
                     .flatMap { Formatting.formatTokensPerSecond($0.outputTokensPerSecond) }
-                text = "  \(backend.name): ● Online" + (speed.map { " · \($0)" } ?? "")
+                // Local OpenCode sessions win; otherwise use what the server reports about its own last request.
+                let detail = speed.map { " · \($0)" } ?? Formatting.formatServerActivity(backend.server) ?? ""
+                text = "  \(backend.name): ● Online" + detail
                 color = .systemGreen
             } else if backend.online == false {
                 text = "  \(backend.name): ● Offline"

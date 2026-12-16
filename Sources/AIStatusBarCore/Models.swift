@@ -61,25 +61,46 @@ public struct ProviderQuota: Sendable, Equatable, Codable {
     public static let initial = ProviderQuota(status: .unavailable, windows: [], updatedAt: nil, detail: nil)
 }
 
+/// What a server reports about itself on `<base>/status` (Basalt's `/v1/status`), if it has one.
+public struct ServerActivity: Sendable, Equatable, Codable {
+    /// Decode speed of the server's most recent request, from any client.
+    public let outputTokensPerSecond: Double?
+    /// When that request finished.
+    public let lastRequestAt: Date?
+    /// Requests the server is working on right now, from any client.
+    public let inFlight: Int?
+
+    public init(outputTokensPerSecond: Double? = nil, lastRequestAt: Date? = nil, inFlight: Int? = nil) {
+        self.outputTokensPerSecond = outputTokensPerSecond
+        self.lastRequestAt = lastRequestAt
+        self.inFlight = inFlight
+    }
+
+    public var busy: Bool { (inFlight ?? 0) > 0 }
+}
+
 public struct BackendStatus: Sendable, Equatable, Codable {
     public let id: String
     public let name: String
     public let shortName: String
     public let online: Bool?
     public let configured: Bool
+    public let server: ServerActivity?
 
     public init(
         id: String,
         name: String,
         shortName: String,
         online: Bool? = nil,
-        configured: Bool = true
+        configured: Bool = true,
+        server: ServerActivity? = nil
     ) {
         self.id = id
         self.name = name
         self.shortName = shortName
         self.online = online
         self.configured = configured
+        self.server = server
     }
 }
 
