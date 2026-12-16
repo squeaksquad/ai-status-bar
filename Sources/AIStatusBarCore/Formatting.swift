@@ -122,6 +122,42 @@ public enum Formatting {
         return " · last \(tps) · \(ago)"
     }
 
+    /// Backends drawn with a logo in the menu bar; they stay in the bar while offline.
+    public static let backendsWithBarLogo: Set<String> = ["basalt"]
+
+    /// Menu bar readouts for backends that report server speed (or have a logo): busy and last
+    /// speed while online, `offline` in red when down. Older-than-an-hour speeds show as idle.
+    public static func backendBarSegments(
+        _ backends: BackendHealth,
+        compact: Bool,
+        now: Date = Date(),
+        maxAge: TimeInterval = 3600
+    ) -> [BarSegment] {
+        backends.items.compactMap { item in
+            guard item.configured, item.server != nil || backendsWithBarLogo.contains(item.id) else { return nil }
+            let name = compact ? String(item.shortName.prefix(1)) : item.shortName
+            let provider = backendsWithBarLogo.contains(item.id) ? item.id : nil
+            guard item.online == true else {
+                guard item.online == false else { return nil }
+                return BarSegment(text: "\(name) \(compact ? "off" : "offline")", tone: .danger, provider: provider,
+                                  spans: [BarSpan(compact ? "off" : "offline", tone: .danger)])
+            }
+            let server = item.server
+            var speed: String?
+            if let tps = server?.outputTokensPerSecond, tps > 0 {
+                let fresh = server?.busy == true || server?.lastRequestAt.map { now.timeIntervalSince($0) <= maxAge } ?? true
+                if fresh { speed = compact ? "\(Int(tps.rounded()))" : "\(Int(tps.rounded())) tok/s" }
+            }
+            let detail: String
+            if server?.busy == true {
+                detail = compact ? "●" + (speed.map { " \($0)" } ?? "") : "busy" + (speed.map { " · \($0)" } ?? "")
+            } else {
+                detail = speed ?? "idle"
+            }
+            return BarSegment(text: "\(name) \(detail)", tone: .normal, provider: provider, spans: [BarSpan(detail)])
+        }
+    }
+
     public static func formatTokensPerSecond(_ tps: Double?) -> String? {
         guard let tps, tps > 0 else { return nil }
         return "\(Int(tps.rounded())) tok/s"
@@ -352,6 +388,7 @@ public enum Formatting {
                 }
             }
             segs += parts.map { BarSegment(text: $0, tone: .normal) }
+            if prefs.showBackends { segs += backendBarSegments(snapshot.backends, compact: true) }
             return segs.isEmpty ? [BarSegment(text: "AI", tone: .normal)] : segs
         }
 
@@ -377,6 +414,7 @@ public enum Formatting {
             }
         }
         segs += parts.map { BarSegment(text: $0, tone: .normal) }
+        if prefs.showBackends { segs += backendBarSegments(snapshot.backends, compact: false) }
         return segs.isEmpty ? [BarSegment(text: "AI Status", tone: .normal)] : segs
     }
 

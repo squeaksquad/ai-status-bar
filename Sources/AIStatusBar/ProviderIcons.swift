@@ -17,6 +17,15 @@ enum ProviderIcons {
     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4285F4"/><stop offset="0.45" stop-color="#4285F4"/><stop offset="0.62" stop-color="#34A853"/><stop offset="0.78" stop-color="#FBBC04"/><stop offset="1" stop-color="#EA4335"/></linearGradient></defs><path d="M3.2 21 C7.2 17.6 8.6 3.2 12 3.2 C15.4 3.2 16.8 17.6 20.8 21" fill="none" stroke="url(#g)" stroke-width="3.6" stroke-linecap="round"/></svg>
     """
 
+    // Basalt's favicon: six gray hexes, tinted to the text color here, around an ember-gradient hex.
+    private static let basaltHexesSVG = """
+    <svg viewBox="0.02 0.02 63.96 63.96" xmlns="http://www.w3.org/2000/svg"><g fill="#000"><polygon points="53.67,20.10 63.98,26.05 63.98,37.95 53.67,43.90 43.36,37.95 43.36,26.05"/><polygon points="42.83,38.87 53.13,44.81 53.13,56.72 42.83,62.66 32.52,56.72 32.52,44.81"/><polygon points="21.17,38.87 31.48,44.81 31.48,56.72 21.17,62.66 10.87,56.72 10.87,44.81"/><polygon points="10.33,20.10 20.64,26.05 20.64,37.95 10.33,43.90 0.02,37.95 0.02,26.05"/><polygon points="21.17,1.34 31.48,7.29 31.48,19.19 21.17,25.14 10.87,19.19 10.87,7.29"/><polygon points="42.83,1.34 53.13,7.29 53.13,19.19 42.83,25.14 32.52,19.19 32.52,7.29"/></g></svg>
+    """
+
+    private static let basaltEmberSVG = """
+    <svg viewBox="0.02 0.02 63.96 63.96" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="ember" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFC566"/><stop offset="0.55" stop-color="#F2662B"/><stop offset="1" stop-color="#C9461C"/></linearGradient></defs><polygon points="32.00,20.10 42.31,26.05 42.31,37.95 32.00,43.90 21.69,37.95 21.69,26.05" fill="url(#ember)"/></svg>
+    """
+
     private static var cache: [String: NSImage] = [:]
 
     /// A logo for `provider`, or nil if none. `monoColor` tints single-color logos (OpenAI) to match
@@ -28,6 +37,7 @@ enum ProviderIcons {
         case "claude": svg = claudeSVG
         case "codex": svg = openAISVG; tint = monoColor
         case "antigravity": svg = antigravitySVG
+        case "basalt": return basaltImage(size: size, monoColor: monoColor)
         default: return nil
         }
         guard let source = svgImage(svg, key: provider) else { return nil }
@@ -40,6 +50,23 @@ enum ProviderIcons {
             return true
         }
         return image
+    }
+
+    private static func basaltImage(size: CGFloat, monoColor: NSColor) -> NSImage? {
+        guard let hexes = svgImage(basaltHexesSVG, key: "basalt-hexes"),
+              let ember = svgImage(basaltEmberSVG, key: "basalt-ember") else { return nil }
+        return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            // Tint the hexes in their own layer so the ember center keeps its colors.
+            let tinted = NSImage(size: rect.size, flipped: false) { r in
+                hexes.draw(in: r)
+                monoColor.set()
+                r.fill(using: .sourceAtop)
+                return true
+            }
+            tinted.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.6)
+            ember.draw(in: rect)
+            return true
+        }
     }
 
     private static func svgImage(_ svg: String, key: String) -> NSImage? {

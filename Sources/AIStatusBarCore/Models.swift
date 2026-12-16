@@ -279,6 +279,12 @@ public struct DisplayPreferences: Sendable, Equatable, Codable {
     public var showAntigravity: Bool
     public var showWorkers: Bool
     public var showFloatingBar: Bool
+    /// Optional so preferences saved by older versions still decode; nil means shown.
+    public var showBackendsSetting: Bool?
+    public var showBackends: Bool {
+        get { showBackendsSetting ?? true }
+        set { showBackendsSetting = newValue }
+    }
 
     public init(
         compactMenuBar: Bool = true,

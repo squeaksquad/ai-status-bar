@@ -466,6 +466,46 @@ struct AIStatusBarCoreTests {
         #expect(Formatting.formatFloatingBarSegments(snap).map(\.text).contains("● Basalt busy"))
     }
 
+    @Test("Shows backend speed in the menu bar")
+    func formatsBackendMenuBarSegments() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func health(_ online: Bool?, _ server: ServerActivity?) -> BackendHealth {
+            BackendHealth(items: [
+                BackendStatus(id: "basalt", name: "Basalt (PC)", shortName: "Basalt", online: online, server: server),
+                BackendStatus(id: "strata", name: "Strata (PC)", shortName: "Strata", online: false),
+            ])
+        }
+        let busy = ServerActivity(outputTokensPerSecond: 328.6, lastRequestAt: now, inFlight: 1)
+        let recent = ServerActivity(outputTokensPerSecond: 328.6, lastRequestAt: now.addingTimeInterval(-300), inFlight: 0)
+        let stale = ServerActivity(outputTokensPerSecond: 328.6, lastRequestAt: now.addingTimeInterval(-7200), inFlight: 0)
+        let segs = { (h: BackendHealth, c: Bool) in Formatting.backendBarSegments(h, compact: c, now: now).map(\.text) }
+
+        // Strata has no logo and no status endpoint, so it stays out of the bar.
+        #expect(segs(health(true, busy), false) == ["Basalt busy · 329 tok/s"])
+        #expect(segs(health(true, busy), true) == ["B ● 329"])
+        #expect(segs(health(true, recent), false) == ["Basalt 329 tok/s"])
+        #expect(segs(health(true, stale), false) == ["Basalt idle"])
+        #expect(segs(health(true, nil), true) == ["B idle"])
+        #expect(segs(health(false, nil), false) == ["Basalt offline"])
+        #expect(Formatting.backendBarSegments(health(false, nil), compact: false, now: now).first?.provider == "basalt")
+        #expect(segs(health(nil, nil), false).isEmpty)
+
+        var snap = AppSnapshot()
+        snap.claude = ProviderQuota(status: .missing)
+        snap.codex = ProviderQuota(status: .missing)
+        snap.antigravity = ProviderQuota(status: .missing)
+        snap.backends = health(true, recent)
+        var prefs = DisplayPreferences(showWorkers: false)
+        #expect(Formatting.formatMenuBarSegments(snap, prefs: prefs).last?.provider == "basalt")
+        prefs.showBackends = false
+        #expect(Formatting.formatMenuBarTitle(snap, prefs: prefs) == "AI")
+
+        // Preferences saved before this setting existed still decode, with backends shown.
+        let old = #"{"compactMenuBar":true,"showClaude":true,"showCodex":true,"showAntigravity":true,"showWorkers":true,"showFloatingBar":false}"#
+        let decoded = try JSONDecoder().decode(DisplayPreferences.self, from: Data(old.utf8))
+        #expect(decoded.showBackends)
+    }
+
     @Test("Shows a busy local session in the menu bar and floating pill")
     func formatsBusyLocalSession() {
         var snap = AppSnapshot()

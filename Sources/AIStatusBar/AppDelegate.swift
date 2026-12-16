@@ -409,6 +409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         itemsMenu.addItem(makeToggleItem("Codex", checked: prefs.showCodex, action: #selector(handleToggleCodex)))
         itemsMenu.addItem(makeToggleItem("Antigravity", checked: prefs.showAntigravity, action: #selector(handleToggleAntigravity)))
         itemsMenu.addItem(makeToggleItem("Workers", checked: prefs.showWorkers, action: #selector(handleToggleWorkers)))
+        itemsMenu.addItem(makeToggleItem("Backend Speed", checked: prefs.showBackends, action: #selector(handleToggleBackends)))
         itemsSubmenuParent.submenu = itemsMenu
         menu.addItem(itemsSubmenuParent)
     }
@@ -475,6 +476,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func handleToggleWorkers() {
         monitor.updatePreferences { $0.showWorkers.toggle() }
+    }
+
+    @objc private func handleToggleBackends() {
+        monitor.updatePreferences { $0.showBackends.toggle() }
     }
 
     @objc private func handleInstallUpdate() {
