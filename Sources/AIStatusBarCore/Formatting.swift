@@ -122,8 +122,12 @@ public enum Formatting {
         return " · last \(tps) · \(ago)"
     }
 
-    /// Backends drawn with a logo in the menu bar; they stay in the bar while offline.
-    public static let backendsWithBarLogo: Set<String> = ["basalt"]
+    /// Logo id for a backend drawn with a logo in the menu bar (these stay in the bar while offline).
+    /// Matched on id or name, since ids made in Settings are slugs such as `basalt-pc`.
+    public static func backendBarLogo(_ item: BackendStatus) -> String? {
+        let keys = [item.id, item.shortName, item.name].map { $0.lowercased() }
+        return keys.contains { $0.contains("basalt") } ? "basalt" : nil
+    }
 
     /// Menu bar readouts for backends that report server speed (or have a logo): busy and last
     /// speed while online, `offline` in red when down. Older-than-an-hour speeds show as idle.
@@ -134,9 +138,9 @@ public enum Formatting {
         maxAge: TimeInterval = 3600
     ) -> [BarSegment] {
         backends.items.compactMap { item in
-            guard item.configured, item.server != nil || backendsWithBarLogo.contains(item.id) else { return nil }
+            let provider = backendBarLogo(item)
+            guard item.configured, item.server != nil || provider != nil else { return nil }
             let name = compact ? String(item.shortName.prefix(1)) : item.shortName
-            let provider = backendsWithBarLogo.contains(item.id) ? item.id : nil
             guard item.online == true else {
                 guard item.online == false else { return nil }
                 return BarSegment(text: "\(name) \(compact ? "off" : "offline")", tone: .danger, provider: provider,

@@ -489,6 +489,9 @@ struct AIStatusBarCoreTests {
         #expect(segs(health(false, nil), false) == ["Basalt offline"])
         #expect(Formatting.backendBarSegments(health(false, nil), compact: false, now: now).first?.provider == "basalt")
         #expect(segs(health(nil, nil), false).isEmpty)
+        // Ids made in Settings are slugs of the name.
+        let slugged = BackendHealth(items: [BackendStatus(id: "basalt-pc", name: "Basalt (PC)", shortName: "Basalt", online: true, server: recent)])
+        #expect(Formatting.backendBarSegments(slugged, compact: false, now: now).first?.provider == "basalt")
 
         var snap = AppSnapshot()
         snap.claude = ProviderQuota(status: .missing)
