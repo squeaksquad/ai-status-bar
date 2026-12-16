@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VERSION:-0.1.10}"
-BUILD_NUMBER="${BUILD_NUMBER:-11}"
+VERSION="${VERSION:-0.1.11}"
+BUILD_NUMBER="${BUILD_NUMBER:-12}"
 
 : "${CODESIGN_IDENTITY:?Set CODESIGN_IDENTITY (e.g. 'Developer ID Application: Your Name (TEAMID)')}"
 : "${NOTARY_PROFILE:?Set NOTARY_PROFILE (xcrun notarytool keychain profile name)}"
