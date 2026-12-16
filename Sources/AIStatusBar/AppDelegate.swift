@@ -94,7 +94,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 switch tone {
                 case .danger: return .systemRed
                 case .warning: return .systemOrange
-                default: return nil
+                case .success: return .systemGreen
+                case .caution: return ProviderIcons.cautionColor
+                case .pending: return ProviderIcons.pendingColor
+                case .info: return .systemBlue
+                case .muted: return .secondaryLabelColor
+                case .normal: return nil
                 }
             }
         )
@@ -274,6 +279,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .success: return .systemGreen
         case .warning: return .systemOrange
         case .danger: return .systemRed
+        case .caution: return ProviderIcons.cautionColor
+        case .pending: return ProviderIcons.pendingColor
+        case .info: return .systemBlue
+        case .muted: return .secondaryLabelColor
         case .normal: return .labelColor
         }
     }

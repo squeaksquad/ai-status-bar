@@ -39,12 +39,14 @@ public enum Formatting {
     public static func toneForRemaining(_ pct: Double) -> StatusTone {
         if pct < 15 { return .danger }
         if pct < 30 { return .warning }
-        return .normal
+        if pct < 50 { return .caution }
+        return .success
     }
 
     public static func worstTone(_ tones: [StatusTone]) -> StatusTone {
         if tones.contains(.danger) { return .danger }
         if tones.contains(.warning) { return .warning }
+        if tones.contains(.caution) { return .caution }
         if tones.contains(.normal) { return .normal }
         return tones.isEmpty ? .normal : .success
     }
@@ -129,8 +131,10 @@ public enum Formatting {
         return keys.contains { $0.contains("basalt") } ? "basalt" : nil
     }
 
-    /// Menu bar readouts for backends that report server speed (or have a logo): busy and last
-    /// speed while online, `offline` in red when down. Older-than-an-hour speeds show as idle.
+    /// Menu bar readouts for backends that report server speed (or have a logo). The text is tinted
+    /// by state: green generating, pending while queued, info while loading, normal after recent use,
+    /// muted when idle or asleep, danger when offline. Older-than-an-hour speeds show as idle.
+    /// A working backend gets the `basalt` logo; otherwise `basalt-idle` (gray center).
     public static func backendBarSegments(
         _ backends: BackendHealth,
         compact: Bool,
@@ -138,13 +142,16 @@ public enum Formatting {
         maxAge: TimeInterval = 3600
     ) -> [BarSegment] {
         backends.items.compactMap { item in
-            let provider = backendBarLogo(item)
-            guard item.configured, item.server != nil || provider != nil else { return nil }
+            let logo = backendBarLogo(item)
+            guard item.configured, item.server != nil || logo != nil else { return nil }
             let name = compact ? String(item.shortName.prefix(1)) : item.shortName
+            func segment(_ detail: String, _ tone: StatusTone, working: Bool) -> BarSegment {
+                BarSegment(text: "\(name) \(detail)", tone: .normal,
+                           provider: logo.map { working ? $0 : "\($0)-idle" }, spans: [BarSpan(detail, tone: tone)])
+            }
             guard item.online == true else {
                 guard item.online == false else { return nil }
-                return BarSegment(text: "\(name) \(compact ? "off" : "offline")", tone: .danger, provider: provider,
-                                  spans: [BarSpan(compact ? "off" : "offline", tone: .danger)])
+                return segment(compact ? "off" : "offline", .danger, working: false)
             }
             let server = item.server
             var speed: String?
@@ -152,13 +159,17 @@ public enum Formatting {
                 let fresh = server?.busy == true || server?.lastRequestAt.map { now.timeIntervalSince($0) <= maxAge } ?? true
                 if fresh { speed = compact ? "\(Int(tps.rounded()))" : "\(Int(tps.rounded())) tok/s" }
             }
-            let detail: String
-            if server?.busy == true {
-                detail = compact ? "●" + (speed.map { " \($0)" } ?? "") : "busy" + (speed.map { " · \($0)" } ?? "")
-            } else {
-                detail = speed ?? "idle"
+            if server?.loading == true {
+                return segment(compact ? "load" : "loading", .info, working: true)
             }
-            return BarSegment(text: "\(name) \(detail)", tone: .normal, provider: provider, spans: [BarSpan(detail)])
+            if (server?.queued ?? 0) > 0 {
+                return segment(compact ? (speed ?? "wait") : "queued" + (speed.map { " · \($0)" } ?? ""), .pending, working: true)
+            }
+            if server?.busy == true {
+                return segment(compact ? (speed ?? "busy") : "busy" + (speed.map { " · \($0)" } ?? ""), .success, working: true)
+            }
+            if let speed { return segment(speed, .normal, working: false) }
+            return segment(server?.asleep == true && !compact ? "asleep" : "idle", .muted, working: false)
         }
     }
 

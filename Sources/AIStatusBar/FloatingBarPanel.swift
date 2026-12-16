@@ -146,6 +146,12 @@ final class FloatingBarPanel: NSPanel {
             return NSColor(srgbRed: 0.984, green: 0.749, blue: 0.141, alpha: 1) // #FBBF24
         case .danger:
             return NSColor(srgbRed: 0.973, green: 0.443, blue: 0.443, alpha: 1) // #F87171
+        case .caution, .pending:
+            return NSColor(srgbRed: 0.992, green: 0.878, blue: 0.278, alpha: 1) // #FDE047
+        case .info:
+            return NSColor(srgbRed: 0.376, green: 0.647, blue: 0.980, alpha: 1) // #60A5FA
+        case .muted:
+            return NSColor(srgbRed: 0.612, green: 0.639, blue: 0.686, alpha: 1) // #9CA3AF
         case .normal:
             return NSColor(srgbRed: 0.898, green: 0.906, blue: 0.922, alpha: 1) // #E5E7EB
         }

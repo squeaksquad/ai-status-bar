@@ -627,7 +627,11 @@ public enum Probes {
         let tps = (timings?["predicted_per_second"] as? NSNumber)?.doubleValue
         let at = ((timings?["at"] ?? activity?["last_request_at"]) as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
         let inFlight = (activity?["in_flight"] as? NSNumber)?.intValue
-        return ServerActivity(outputTokensPerSecond: tps.flatMap { $0 > 0 ? $0 : nil }, lastRequestAt: at, inFlight: inFlight)
+        let queued = ((root["concurrency"] as? [String: Any])?["queued"] as? NSNumber)?.intValue
+        return ServerActivity(
+            outputTokensPerSecond: tps.flatMap { $0 > 0 ? $0 : nil }, lastRequestAt: at, inFlight: inFlight,
+            queued: queued, loading: root["loading"] as? Bool, asleep: root["asleep"] as? Bool
+        )
     }
 
     private static func fetchServerActivity(modelsURL: String, timeout: TimeInterval, bearerToken: String?) async -> ServerActivity? {

@@ -271,7 +271,8 @@ struct AIStatusBarCoreTests {
 
         #expect(Formatting.toneForRemaining(10) == .danger)
         #expect(Formatting.toneForRemaining(25) == .warning)
-        #expect(Formatting.toneForRemaining(80) == .normal)
+        #expect(Formatting.toneForRemaining(40) == .caution)
+        #expect(Formatting.toneForRemaining(80) == .success)
 
         var snap = AppSnapshot()
         snap.claude = ProviderQuota(status: .ok, windows: [
@@ -334,7 +335,7 @@ struct AIStatusBarCoreTests {
         }()
         let lowSeg = Formatting.formatFloatingBarSegments(lowSnap)[0]
         #expect(lowSeg.detail == "5h 12% W 25% F 80%")
-        #expect(lowSeg.spans.filter { $0.text.hasSuffix("%") }.map(\.tone) == [.danger, .warning, .normal])
+        #expect(lowSeg.spans.filter { $0.text.hasSuffix("%") }.map(\.tone) == [.danger, .warning, .success])
         #expect(lowSeg.spans.filter { !$0.text.hasSuffix("%") }.allSatisfy { $0.tone == .normal })
         #expect(segments[4].tone == .success)
         #expect(segments[5].tone == .danger)
@@ -437,13 +438,15 @@ struct AIStatusBarCoreTests {
     @Test("Parses Basalt status timings and activity")
     func parsesServerActivity() throws {
         let json = """
-        {"service": "basalt", "activity": {"requests": 3259, "in_flight": 0, "last_request_at": 1797445937},
+        {"service": "basalt", "loading": false, "asleep": true, "concurrency": {"running": 0, "queued": 2},
+         "activity": {"requests": 3259, "in_flight": 0, "last_request_at": 1797445937},
          "last_timings": {"predicted_n": 8314, "predicted_per_second": 322.5, "at": 1797445936}}
         """
         let server = try #require(Probes.parseServerActivity(Data(json.utf8)))
         #expect(server.outputTokensPerSecond == 322.5)
         #expect(server.lastRequestAt == Date(timeIntervalSince1970: 1797445936))
         #expect(server.busy == false)
+        #expect(server.queued == 2 && server.loading == false && server.asleep == true)
         #expect(Probes.parseServerActivity(Data(#"{"object": "list", "data": []}"#.utf8)) == nil)
         #expect(Probes.parseServerActivity(Data("not json".utf8)) == nil)
     }
@@ -482,16 +485,32 @@ struct AIStatusBarCoreTests {
 
         // Strata has no logo and no status endpoint, so it stays out of the bar.
         #expect(segs(health(true, busy), false) == ["Basalt busy · 329 tok/s"])
-        #expect(segs(health(true, busy), true) == ["B ● 329"])
+        #expect(segs(health(true, busy), true) == ["B 329"])
         #expect(segs(health(true, recent), false) == ["Basalt 329 tok/s"])
         #expect(segs(health(true, stale), false) == ["Basalt idle"])
         #expect(segs(health(true, nil), true) == ["B idle"])
         #expect(segs(health(false, nil), false) == ["Basalt offline"])
-        #expect(Formatting.backendBarSegments(health(false, nil), compact: false, now: now).first?.provider == "basalt")
         #expect(segs(health(nil, nil), false).isEmpty)
+
+        // Each state tints the readout; the logo's center is orange only while working.
+        func look(_ server: ServerActivity?, online: Bool = true, compact: Bool = true) -> (String, StatusTone, String?) {
+            let seg = Formatting.backendBarSegments(health(online, server), compact: compact, now: now)[0]
+            return (seg.detail, seg.spans[0].tone, seg.provider)
+        }
+        let queued = ServerActivity(outputTokensPerSecond: 328.6, lastRequestAt: now, inFlight: 1, queued: 2)
+        let loading = ServerActivity(lastRequestAt: now, inFlight: 1, loading: true)
+        let asleep = ServerActivity(outputTokensPerSecond: 328.6, lastRequestAt: now.addingTimeInterval(-7200), inFlight: 0, asleep: true)
+        #expect(look(busy) == ("329", .success, "basalt"))
+        #expect(look(queued) == ("329", .pending, "basalt"))
+        #expect(look(queued, compact: false) == ("queued · 329 tok/s", .pending, "basalt"))
+        #expect(look(loading) == ("load", .info, "basalt"))
+        #expect(look(recent) == ("329", .normal, "basalt-idle"))
+        #expect(look(stale) == ("idle", .muted, "basalt-idle"))
+        #expect(look(asleep, compact: false) == ("asleep", .muted, "basalt-idle"))
+        #expect(look(nil, online: false) == ("off", .danger, "basalt-idle"))
         // Ids made in Settings are slugs of the name.
         let slugged = BackendHealth(items: [BackendStatus(id: "basalt-pc", name: "Basalt (PC)", shortName: "Basalt", online: true, server: recent)])
-        #expect(Formatting.backendBarSegments(slugged, compact: false, now: now).first?.provider == "basalt")
+        #expect(Formatting.backendBarSegments(slugged, compact: false, now: now).first?.provider == "basalt-idle")
 
         var snap = AppSnapshot()
         snap.claude = ProviderQuota(status: .missing)
@@ -499,7 +518,7 @@ struct AIStatusBarCoreTests {
         snap.antigravity = ProviderQuota(status: .missing)
         snap.backends = health(true, recent)
         var prefs = DisplayPreferences(showWorkers: false)
-        #expect(Formatting.formatMenuBarSegments(snap, prefs: prefs).last?.provider == "basalt")
+        #expect(Formatting.formatMenuBarSegments(snap, prefs: prefs).last?.provider == "basalt-idle")
         prefs.showBackends = false
         #expect(Formatting.formatMenuBarTitle(snap, prefs: prefs) == "AI")
 

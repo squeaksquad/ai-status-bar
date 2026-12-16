@@ -28,6 +28,18 @@ enum ProviderIcons {
 
     private static var cache: [String: NSImage] = [:]
 
+    /// Yellow reads poorly on a light menu bar, so waiting is orange there and yellow in dark mode.
+    /// Yellow for quotas getting low; a darker yellow keeps it readable on a light menu bar.
+    static let cautionColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? .systemYellow
+            : NSColor(srgbRed: 0.72, green: 0.55, blue: 0.0, alpha: 1)
+    }
+
+    static let pendingColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .systemYellow : .systemOrange
+    }
+
     /// A logo for `provider`, or nil if none. `monoColor` tints single-color logos (OpenAI) to match
     /// the surrounding text; it is resolved at draw time, so dynamic colors follow light/dark mode.
     static func image(for provider: String, size: CGFloat, monoColor: NSColor) -> NSImage? {
@@ -37,7 +49,8 @@ enum ProviderIcons {
         case "claude": svg = claudeSVG
         case "codex": svg = openAISVG; tint = monoColor
         case "antigravity": svg = antigravitySVG
-        case "basalt": return basaltImage(size: size, monoColor: monoColor)
+        case "basalt": return basaltImage(size: size, monoColor: monoColor, working: true)
+        case "basalt-idle": return basaltImage(size: size, monoColor: monoColor, working: false)
         default: return nil
         }
         guard let source = svgImage(svg, key: provider) else { return nil }
@@ -52,7 +65,8 @@ enum ProviderIcons {
         return image
     }
 
-    private static func basaltImage(size: CGFloat, monoColor: NSColor) -> NSImage? {
+    /// The ember center stays orange while Basalt is working and turns gray otherwise.
+    private static func basaltImage(size: CGFloat, monoColor: NSColor, working: Bool) -> NSImage? {
         guard let hexes = svgImage(basaltHexesSVG, key: "basalt-hexes"),
               let ember = svgImage(basaltEmberSVG, key: "basalt-ember") else { return nil }
         return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
@@ -64,7 +78,17 @@ enum ProviderIcons {
                 return true
             }
             tinted.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.6)
-            ember.draw(in: rect)
+            if working {
+                ember.draw(in: rect)
+            } else {
+                let gray = NSImage(size: rect.size, flipped: false) { r in
+                    ember.draw(in: r)
+                    NSColor.systemGray.set()
+                    r.fill(using: .sourceAtop)
+                    return true
+                }
+                gray.draw(in: rect)
+            }
             return true
         }
     }

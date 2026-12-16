@@ -5,6 +5,14 @@ public enum StatusTone: String, Sendable, Equatable, Codable {
     case success
     case warning
     case danger
+    /// Getting low (30–50% of a quota left): yellow, darker on a light menu bar.
+    case caution
+    /// Waiting (a queued request): yellow in dark mode, orange in light.
+    case pending
+    /// Preparing (a model loading or waking).
+    case info
+    /// Quiet (idle or asleep).
+    case muted
 }
 
 public struct QuotaWindow: Sendable, Equatable, Codable {
@@ -69,11 +77,27 @@ public struct ServerActivity: Sendable, Equatable, Codable {
     public let lastRequestAt: Date?
     /// Requests the server is working on right now, from any client.
     public let inFlight: Int?
+    /// Requests waiting for a slot.
+    public let queued: Int?
+    /// The model is loading.
+    public let loading: Bool?
+    /// The server has unloaded the model to sleep.
+    public let asleep: Bool?
 
-    public init(outputTokensPerSecond: Double? = nil, lastRequestAt: Date? = nil, inFlight: Int? = nil) {
+    public init(
+        outputTokensPerSecond: Double? = nil,
+        lastRequestAt: Date? = nil,
+        inFlight: Int? = nil,
+        queued: Int? = nil,
+        loading: Bool? = nil,
+        asleep: Bool? = nil
+    ) {
         self.outputTokensPerSecond = outputTokensPerSecond
         self.lastRequestAt = lastRequestAt
         self.inFlight = inFlight
+        self.queued = queued
+        self.loading = loading
+        self.asleep = asleep
     }
 
     public var busy: Bool { (inFlight ?? 0) > 0 }
